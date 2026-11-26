@@ -25,7 +25,7 @@ export function filterCustomerOrders(orders, { status = 'All', search = '', from
   const query = search.trim().toLowerCase()
   return orders.filter(order => {
     const matchesStatus = status === 'All'
-      || (status === 'In progress' && !['Delivered', 'Returned', 'Rejected', 'Cancelled'].includes(order.status))
+      || (status === 'In progress' && !['Delivered', 'Exchange completed', 'Returned', 'Rejected', 'Cancelled'].includes(order.status))
       || (status === 'Payouts pending' && ['pending_delivery', 'pending_transfer'].includes(order.payoutStatus))
       || order.status === status
     const day = customerOrderDate(order)

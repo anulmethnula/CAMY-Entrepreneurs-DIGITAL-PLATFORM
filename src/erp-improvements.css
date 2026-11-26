@@ -12,3 +12,13 @@
  .entrepreneur-shell:is([data-page="products"],[data-page="catalogue"]) .dropship-order-page .stock-product-copy>p{display:block}
  .entrepreneur-shell:is([data-page="products"],[data-page="catalogue"]) .dropship-order-page .stock-product-copy h3{font-size:16px!important}
 }
+
+.erp-return-actions{display:flex;flex-wrap:wrap;gap:10px}
+.erp-returns .exchange-action{border-color:#99c8de;background:#eef8fc;color:#176f94;font-weight:700}
+.status-pill.exchange-pending{color:#9a6814;background:#fff3dc}
+.status-pill.exchange-completed{color:#1f8c66;background:#e7f7f0}
+.exchange-reason{display:grid;gap:7px;margin:14px 0;font-size:13px;font-weight:700;color:#334e60}
+.exchange-reason textarea{width:100%;resize:vertical;border:1px solid #cddce7;border-radius:8px;padding:12px;font:inherit;font-weight:400;color:#102f46;background:#fff}
+.exchange-note{margin:14px 0;padding:12px 14px;border-radius:8px;background:#eef8fc;border:1px solid #cce5f0}
+.exchange-note small{color:#176f94}
+.exchange-note p{margin:5px 0 0;color:#334e60;white-space:pre-wrap}

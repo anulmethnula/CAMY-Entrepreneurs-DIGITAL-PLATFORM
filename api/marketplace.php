@@ -423,6 +423,7 @@ function market_route(PDO $pdo, string $path, string $method): void {
         $pdo->beginTransaction();$state=market_state($pdo,true);$index=null;foreach($state['orders'] as $key=>$order)if($order['id']===$matches[1]){$index=$key;break;}if($index===null){$pdo->rollBack();response(['message'=>'Shop order not found.'],404);}
         $order=$state['orders'][$index];
         $management=in_array($user['role'],['admin','manager'],true);$ownsDropship=($order['orderMode'] ?? '')==='dropship'&&$user['role']==='entrepreneur'&&(string)($user['member_id'] ?? '')===(string)($order['entrepreneurId'] ?? '');$ownerCancel=$ownsDropship&&$status==='Cancelled'&&in_array(($order['status'] ?? ''),['Pending','Processing'],true);$ownerRestore=$ownsDropship&&$status==='Processing'&&($order['status'] ?? '')==='Cancelled';
+        if(in_array($status,['Exchange pending','Exchange completed'],true)&&!$management)response(['message'=>'Only CAMY Admin can manage an exchange.'],403);
         if(($order['orderMode'] ?? '')==='dropship'&&!$management&&!$ownerCancel&&!$ownerRestore)response(['message'=>'You can cancel or restore your COD order only before CAMY dispatches it.'],403);
         workflow_owner($user,(string)$order['entrepreneurId']);
         $trackingOnlyUpdate=$management&&$status==='Dispatched'&&($order['status']??'')==='Dispatched';
@@ -442,6 +443,12 @@ function market_route(PDO $pdo, string $path, string $method): void {
         if($order['status']==='Payment review'&&$status==='Awaiting payment'){$reason=trim((string)($data['reason'] ?? ''));if(!$reason)response(['message'=>'Explain why the receipt was rejected.'],422);$state['orders'][$index]['paymentNote']=$reason;}
         $state['orders'][$index]['updatedAt']=date(DATE_ATOM);
         if($status==='Delivered'&&empty($state['orders'][$index]['deliveredAt']))$state['orders'][$index]['deliveredAt']=date(DATE_ATOM);
+        if($status==='Exchange pending'){
+            $exchangeReason=trim((string)($data['reason'] ?? ''));
+            if(strlen($exchangeReason)<5||strlen($exchangeReason)>1000||preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f]/',$exchangeReason))response(['message'=>'Enter an exchange reason between 5 and 1000 characters.'],422);
+            $state['orders'][$index]['exchange']=['status'=>'Pending','reason'=>$exchangeReason,'requestedAt'=>date(DATE_ATOM),'requestedBy'=>(int)$user['id']];
+        }
+        if($status==='Exchange completed'){$state['orders'][$index]['exchange']['status']='Completed';$state['orders'][$index]['exchange']['completedAt']=date(DATE_ATOM);$state['orders'][$index]['exchange']['completedBy']=(int)$user['id'];}
         $state['orders'][$index]['status']=$status;
         $pdo->prepare("UPDATE shop_orders SET status=?,delivered_at=IF(?='Delivered',COALESCE(delivered_at,NOW()),delivered_at) WHERE id=?")->execute([$status,$status,$matches[1]]);
         if(($state['orders'][$index]['orderMode'] ?? '')==='dropship'){
@@ -459,7 +466,7 @@ function market_route(PDO $pdo, string $path, string $method): void {
                 if($status==='Returned')$state['orders'][$index]['clientPaymentStatus']='Returned';
             }
         }
-        $shop=$state['orders'][$index]['entrepreneurId'];$sales=0;foreach($state['orders'] as $entry)if($entry['entrepreneurId']===$shop&&$entry['status']==='Delivered')$sales+=catalogue_order_sales_value($entry);$credit=catalogue_credit_for_sales($state['tiers'],$sales);foreach($state['entrepreneurs'] as &$person)if((string)$person['id']===(string)$shop){$person['sales']=$sales;$person['credit']=$credit;$person['stage']=$credit>0?'Credit eligible':'Trial seller';break;}unset($person);
+        $shop=$state['orders'][$index]['entrepreneurId'];$sales=0;foreach($state['orders'] as $entry)if($entry['entrepreneurId']===$shop&&in_array($entry['status'],['Delivered','Exchange pending','Exchange completed'],true))$sales+=catalogue_order_sales_value($entry);$credit=catalogue_credit_for_sales($state['tiers'],$sales);foreach($state['entrepreneurs'] as &$person)if((string)$person['id']===(string)$shop){$person['sales']=$sales;$person['credit']=$credit;$person['stage']=$credit>0?'Credit eligible':'Trial seller';break;}unset($person);
         market_save($pdo,$state);
         $management=in_array($user['role'],['admin','manager'],true);
         $responseProducts=$management?$state['products']:array_map(static fn($product)=>array_merge($product,['stock'=>max(0,(int)($product['stock'] ?? 0))]),$state['products']);

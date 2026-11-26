@@ -12,7 +12,7 @@ export function codCommission(order) {
 export function salesWorkflow(row) {
   if(row.kind==='direct')return {label:'Direct sale',tone:'direct',detail:'Cash / bank purchase',payment:{label:row.paymentStatus,tone:row.paymentStatus==='Paid'?'success':['Rejected','Refunded','Partially Refunded'].includes(row.paymentStatus)?'neutral':'warning',detail:row.paymentMethod==='bank'?'Bank transfer':row.paymentMethod==='cash'?'Cash':row.paymentMethod}}
   const status=row.original.status||'Pending'
-  return {label:status,tone:status==='Delivered'?'success':status==='Dispatched'?'info':['Pending','Awaiting approval','Awaiting payment','Payment review'].includes(status)?'warning':['Returned','Cancelled','Rejected'].includes(status)?'danger':'info',detail:({Pending:'Awaiting approval',Processing:'Approved / preparing',Dispatched:'On the way',Delivered:'Delivery complete',Returned:'Returned to CAMY',Rejected:'Order rejected',Cancelled:'Order cancelled'})[status]||'COD order',payment:codCommission(row.original)}
+  return {label:status,tone:['Delivered','Exchange completed'].includes(status)?'success':status==='Dispatched'?'info':['Pending','Awaiting approval','Awaiting payment','Payment review','Exchange pending'].includes(status)?'warning':['Returned','Cancelled','Rejected'].includes(status)?'danger':'info',detail:({Pending:'Awaiting approval',Processing:'Approved / preparing',Dispatched:'On the way',Delivered:'Delivery complete','Exchange pending':'Replacement pending','Exchange completed':'Replacement delivered',Returned:'Returned to CAMY',Rejected:'Order rejected',Cancelled:'Order cancelled'})[status]||'COD order',payment:codCommission(row.original)}
 }
 export function salesRows(orders = [], directSales = []) {
   return [

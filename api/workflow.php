@@ -11,7 +11,7 @@ function workflow_transition(string $old,string $next,bool $supply): void {
     if($supply){
         $allowed=['Pending'=>['Approved','Rejected'],'Approved'=>['Dispatched','Rejected'],'Dispatched'=>[],'Rejected'=>[]];
     }else{
-        $allowed=['Pending'=>['Processing','Awaiting payment','Rejected','Cancelled'],'Awaiting payment'=>['Rejected','Cancelled'],'Payment review'=>['Processing','Awaiting payment','Cancelled'],'Processing'=>['Dispatched','Rejected','Cancelled'],'Dispatched'=>['Delivered','Returned','Cancelled'],'Delivered'=>['Returned'],'Cancelled'=>['Processing']];
+        $allowed=['Pending'=>['Processing','Awaiting payment','Rejected','Cancelled'],'Awaiting payment'=>['Rejected','Cancelled'],'Payment review'=>['Processing','Awaiting payment','Cancelled'],'Processing'=>['Dispatched','Rejected','Cancelled'],'Dispatched'=>['Delivered','Returned','Cancelled'],'Delivered'=>['Returned','Exchange pending'],'Exchange pending'=>['Exchange completed','Returned'],'Exchange completed'=>[],'Cancelled'=>['Processing']];
     }
     if(!in_array($next,$allowed[$old] ?? [],true))response(['message'=>'This action is not available at the current stage.'],409);
 }
@@ -172,7 +172,7 @@ function workflow_route(PDO $pdo,string $path,string $method): void {
         if($index===null){$pdo->rollBack();response(['message'=>'Order not found.'],404);}
         $order=$state['orders'][$index];
         if(($order['orderMode'] ?? '')!=='dropship'){$pdo->rollBack();response(['message'=>'This payout action is only for CAMY dropship orders.'],409);}
-        if($order['status']!=='Delivered'){$pdo->rollBack();response(['message'=>'Entrepreneur earnings can be transferred only after a successful delivery.'],409);}
+        if(!in_array($order['status'],['Delivered','Exchange completed'],true)){$pdo->rollBack();response(['message'=>'Entrepreneur earnings can be transferred only after a successful delivery or completed exchange.'],409);}
         $row=$pdo->prepare('SELECT * FROM entrepreneur_payouts WHERE order_id=? FOR UPDATE');$row->execute([$orderId]);$payout=$row->fetch();
         if(!$payout){$pdo->rollBack();response(['message'=>'Payout ledger record not found.'],404);}
         if($payout['payout_status']==='paid'){$pdo->rollBack();response(['message'=>'This entrepreneur payout is already recorded as paid.'],409);}
