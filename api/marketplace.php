@@ -11,6 +11,12 @@ function market_safe_settlement(array $record): array {
     return $record;
 }
 function market_safe_order(array $record): array { unset($record['invoicePath'],$record['receiptPath'],$record['trackingToken']); return $record; }
+function market_categories(array $categories, array $products = []): array {
+    foreach($products as $product)$categories[]=$product['category'] ?? '';
+    $clean=[];$seen=[];
+    foreach($categories as $category){$name=trim((string)$category);$key=strtolower($name);if($name===''||isset($seen[$key]))continue;$seen[$key]=true;$clean[]=$name;}
+    return $clean;
+}
 
 function market_state(PDO $pdo, bool $lock = false): array {
     $ownsTransaction=!$pdo->inTransaction();if($ownsTransaction)$pdo->beginTransaction();
@@ -53,6 +59,8 @@ function market_state(PDO $pdo, bool $lock = false): array {
         else{$demo=catalogue_demo_data();$state['products']=$demo['products'];$state['tiers']=$demo['tiers'];$state['catalogue_live']=false;}
         $state['catalogue_seeded']=true;$changed=true;
     }
+    $storedCategories=market_categories(is_array($state['categories'] ?? null)?$state['categories']:[], $state['products'] ?? []);
+    if(($state['categories'] ?? null)!==$storedCategories){$state['categories']=$storedCategories;$changed=true;}
     if(!array_key_exists('catalogue_live',$state)){$state['catalogue_live']=!empty($state['inventory'])||!empty($state['requests'])||!empty($state['orders'])||(int)$pdo->query('SELECT COUNT(*) FROM products')->fetchColumn()>0;$changed=true;}
     // CAMY rule: no successful sale for 90 days deactivates the account. Run this
     // maintenance once per calendar day instead of on every state poll.
@@ -224,6 +232,7 @@ function market_route(PDO $pdo, string $path, string $method): void {
         $incomingProducts=array_values($data['products']);foreach($incomingProducts as &$product){$id=(string)$product['id'];if(isset($serverStock[$id])){$base=array_key_exists($id,$baseStock)?(int)$baseStock[$id]:(int)$product['stock'];$product['stock']=max(0,$serverStock[$id]+((int)$product['stock']-$base));}}unset($product);
         try{ds_catalogue_guard($pdo,$incomingProducts);}catch(DirectSaleFailure $error){$pdo->rollBack();response(['message'=>$error->getMessage()],$error->status);}
         $state['products']=$incomingProducts;
+        $state['categories']=is_array($data['categories'] ?? null)?market_categories($data['categories'],$incomingProducts):market_categories($state['categories'] ?? [],$incomingProducts);
         $state['catalogue_seeded']=true;
         market_save($pdo,$state);$pdo->commit();response(['ok'=>true,'state'=>$state]);
     }

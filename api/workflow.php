@@ -76,8 +76,8 @@ function workflow_route(PDO $pdo,string $path,string $method): void {
         if(!$member)response(['message'=>'Choose the entrepreneur who made this sale.'],422);
         if(!$requested)response(['message'=>'Add at least one product to this order.'],422);
         if(!$name||strlen($name)>150)response(['message'=>'Enter a valid customer name.'],422);
-        if(!preg_match('/^(?:\+94|0)7\d{8}$/',$phone))response(['message'=>'Enter a valid Sri Lankan mobile number, such as 071 234 5678.'],422);
-        if(!preg_match('/^(?:\+94|0)7\d{8}$/',$phone2))response(['message'=>'Enter a valid alternative Sri Lankan mobile number.'],422);
+        if(!preg_match('/^(?:0\d{9}|\+94\d{9})$/',$phone))response(['message'=>'Enter a valid Sri Lankan phone number, such as 071 234 5678.'],422);
+        if($phone2!==''&&!preg_match('/^(?:0\d{9}|\+94\d{9})$/',$phone2))response(['message'=>'Enter a valid alternative Sri Lankan phone number, or leave it empty.'],422);
         if(!$district||strlen($district)>80)response(['message'=>'Enter a valid delivery district.'],422);
         if(!$address||strlen($address)>500)response(['message'=>'Enter a complete delivery address (up to 500 characters).'],422);
         if(strlen($notes)>1000)response(['message'=>'Keep internal notes within 1,000 characters.'],422);
@@ -163,6 +163,37 @@ function workflow_route(PDO $pdo,string $path,string $method): void {
         if(!in_array($user['role'],['admin','manager'],true)&&($user['role']!=='entrepreneur'||(string)$user['member_id']!==(string)$payout['entrepreneur_member_id']))response(['message'=>'You cannot view this payout receipt.'],403);
         $file=private_path('receipts/'.basename((string)$payout['payout_receipt_path']));if(!is_file($file))response(['message'=>'Payout receipt not found.'],404);
         header('Content-Type: '.(mime_content_type($file) ?: 'application/octet-stream'));header('Content-Disposition: inline; filename="'.basename($file).'"');header('Content-Length: '.filesize($file));readfile($file);exit;
+    }
+    if($path==='/marketplace/payouts/batch'&&$method==='POST'){
+        $admin=require_admin($pdo);$data=input();$orderIds=array_values(array_unique(array_map('strval',is_array($data['orderIds'] ?? null)?$data['orderIds']:[])));
+        if(count($orderIds)<2||count($orderIds)>100)response(['message'=>'Choose between 2 and 100 ready commissions for one entrepreneur.'],422);
+        $reference=trim((string)($data['reference'] ?? ''));
+        if($reference===''||strlen($reference)>120)response(['message'=>'Enter a transfer reference of up to 120 characters.'],422);
+        error_log('[CAMY batch payout] request started orders='.implode(',',$orderIds).' admin='.(string)$admin['id']);
+        $pdo->beginTransaction();$state=market_state($pdo,true);$indexes=[];$memberId=null;$total=0.0;
+        foreach($orderIds as $orderId){
+            $index=null;foreach($state['orders'] as $key=>$candidate)if((string)$candidate['id']===$orderId){$index=$key;break;}
+            if($index===null){$pdo->rollBack();response(['message'=>'Order '.$orderId.' was not found.'],404);}
+            $order=$state['orders'][$index];
+            if(($order['orderMode'] ?? '')!=='dropship'||!in_array($order['status'],['Delivered','Exchange completed'],true)){$pdo->rollBack();response(['message'=>'Order '.$orderId.' is not ready for commission payment.'],409);}
+            if($memberId===null)$memberId=(string)$order['entrepreneurId'];
+            if((string)$order['entrepreneurId']!==$memberId){$pdo->rollBack();response(['message'=>'A combined payment can include only one entrepreneur.'],422);}
+            $query=$pdo->prepare('SELECT * FROM entrepreneur_payouts WHERE order_id=? FOR UPDATE');$query->execute([$orderId]);$payout=$query->fetch();
+            if(!$payout||$payout['payout_status']!=='pending_transfer'||(float)$payout['payout_amount']<=0){$pdo->rollBack();response(['message'=>'Order '.$orderId.' is no longer ready for payment. Refresh the list and try again.'],409);}
+            $indexes[$orderId]=$index;$total+=round((float)$payout['payout_amount'],2);
+        }
+        $firstOrderId=$orderIds[0];$proof=null;
+        try{
+            if(!empty($data['receiptUpload'])){$proof=payout_upload_receipt((string)$data['receiptUpload'],$firstOrderId,payout_upload_admin($pdo));$receipt=$proof['receipt'];}
+            else{$receipt=workflow_receipt(['receipt'=>(string)($data['receipt'] ?? ''),'reference'=>$reference],$firstOrderId.'-batch-payout',true);}
+            $paidAt=date(DATE_ATOM);$update=$pdo->prepare("UPDATE entrepreneur_payouts SET collection_status='collected',payout_status='paid',payout_reference=?,payout_receipt_path=?,collected_at=COALESCE(collected_at,NOW()),paid_at=NOW(),recorded_by=? WHERE order_id=?");
+            foreach($orderIds as $orderId){$update->execute([$reference,$receipt,$admin['id'],$orderId]);$index=$indexes[$orderId];$state['orders'][$index]['payoutStatus']='paid';$state['orders'][$index]['payoutAmount']=(float)$state['orders'][$index]['entrepreneurMargin'];$state['orders'][$index]['payoutReference']=$reference;$state['orders'][$index]['payoutReceipt']='/api/marketplace/orders/'.$orderId.'/payout-receipt';$state['orders'][$index]['payoutPaidAt']=$paidAt;$state['orders'][$index]['updatedAt']=$paidAt;}
+            market_save($pdo,$state);$pdo->commit();
+        }catch(PayoutUploadFailure $failure){if($pdo->inTransaction())$pdo->rollBack();response(['message'=>$failure->getMessage()],$failure->httpStatus);
+        }catch(Throwable $failure){if($pdo->inTransaction())$pdo->rollBack();payout_upload_close($proof['handle'] ?? null);if(!$proof&&!empty($receipt))@unlink(private_path('receipts/'.basename($receipt)));error_log('[CAMY batch payout] save failed admin='.$admin['id'].' reason='.$failure->getMessage());response(['message'=>'The combined payout could not be recorded. No commission records were changed. Please try again.'],500);}
+        payout_upload_close($proof['handle'] ?? null);if($proof)@unlink(private_path('payout-uploads/'.$proof['token'].'.json'));
+        error_log('[CAMY batch payout] transfer recorded orders='.implode(',',$orderIds).' amount='.(string)$total.' admin='.(string)$admin['id']);
+        response(['orders'=>array_values(array_map(fn($id)=>$state['orders'][$indexes[$id]],$orderIds)),'total'=>$total,'message'=>'Combined payout recorded successfully.']);
     }
     if(preg_match('#^/marketplace/orders/([^/]+)/payout$#',$path,$payoutMatch)&&$method==='POST'){
         $admin=require_admin($pdo);$data=input();$orderId=(string)$payoutMatch[1];

@@ -866,18 +866,22 @@ function AdminOverview({ entrepreneurs, orders, requests = [], setPage }) {
     person => Number(person.used || 0) > 0,
   ).length
   const dispatchedOrders = orders.filter(order => order.status === 'Dispatched').length
+  const readyCommissionOrders = orders.filter(
+    order => order.orderMode === 'dropship' && order.payoutStatus === 'pending_transfer',
+  )
+  const pendingStockRequests = requests.filter(item => item.status === 'Pending')
 
   const tasks = [
     {
       Icon: WalletCards,
-      count: orders.filter(order => order.orderMode === 'dropship' && order.payoutStatus === 'pending_transfer').length,
+      count: readyCommissionOrders.length,
       title: 'Commission payments ready',
       description: 'Pay entrepreneur commissions and add payment proof.',
       page: 'payouts',
     },
     {
       Icon: PackageOpen,
-      count: requests.filter(item => item.status === 'Pending').length,
+      count: pendingStockRequests.length,
       title: 'Stock requests to review',
       description: 'Check the account credit and available stock.',
       page: 'stock-supply',
@@ -900,15 +904,17 @@ function AdminOverview({ entrepreneurs, orders, requests = [], setPage }) {
   const taskCount = tasks.reduce((sum, task) => sum + task.count, 0)
 
   return <div className="content-page admin-overview-clean">
-    <section className="overview-welcome">
-      <div>
-        <span>ADMIN DASHBOARD</span>
-        <h1>Today at CAMY</h1>
-        <p>See the latest totals and tasks that need your attention.</p>
+    <section className="overview-welcome overview-command-hero">
+      <div className="overview-command-copy">
+        <span><BadgeCheck /> LIVE MANAGEMENT DASHBOARD</span>
+        <h1>CAMY command <em>centre.</em></h1>
+        <p>One live view of sales, entrepreneur payments, credit exposure, and the work your team should handle next.</p>
+        <div className="overview-command-actions"><button type="button" onClick={() => setPage('admin-orders')}>Manage orders <ArrowRight /></button><button type="button" onClick={() => setPage('reports')}>Open reports <TrendingUp /></button></div>
       </div>
-      <button type="button" onClick={() => setPage('admin-orders')}>
-        View orders <ArrowRight />
-      </button>
+      <div className="overview-live-panel">
+        <header><span><i /> LIVE OPERATIONS</span><small>Updated from saved records</small></header>
+        <div><button onClick={()=>setPage('admin-orders')}><i><Truck /></i><span><small>OPEN ORDERS</small><strong>{openOrders.length}</strong></span><ChevronRight /></button><button onClick={()=>setPage('payouts')}><i><WalletCards /></i><span><small>READY COMMISSIONS</small><strong>{readyCommissionOrders.length}</strong></span><ChevronRight /></button><button onClick={()=>setPage('stock-supply')}><i><PackageOpen /></i><span><small>STOCK REVIEWS</small><strong>{pendingStockRequests.length}</strong></span><ChevronRight /></button></div>
+      </div>
     </section>
     <section className="metric-row overview-shortcuts">
       <Metric icon={UsersRound} label="Active entrepreneurs" value={activeEntrepreneurs.length} detail="Active entrepreneur accounts" tone="purple" onClick={() => setPage('entrepreneurs')} />
@@ -923,9 +929,9 @@ function AdminOverview({ entrepreneurs, orders, requests = [], setPage }) {
           <button onClick={() => setPage('payouts')}>Pay commissions <ArrowRight /></button>
         </header>
         <div>
-          <button onClick={() => setPage('reports')}><small>CUSTOMER PAYMENTS RECEIVED</small><strong>{money(customerPayments)}</strong><span>View report <ChevronRight /></span></button>
-          <button onClick={() => setPage('reports')}><small>CAMY EARNINGS</small><strong>{money(camyEarnings)}</strong><span>After commissions <ChevronRight /></span></button>
-          <button onClick={() => setPage('payouts')}><small>ENTREPRENEUR COMMISSIONS</small><strong>{money(commissions)}</strong><span>{money(paidCommissions)} paid · {money(pendingCommissions)} to pay <ChevronRight /></span></button>
+          <button className="customer-money" onClick={() => setPage('reports')}><i><CircleDollarSign /></i><small>CUSTOMER PAYMENTS RECEIVED</small><strong>{money(customerPayments)}</strong><span>{deliveredOrders.length} delivered orders <ChevronRight /></span></button>
+          <button className="camy-money" onClick={() => setPage('reports')}><i><TrendingUp /></i><small>CAMY EARNINGS</small><strong>{money(camyEarnings)}</strong><span>After commissions <ChevronRight /></span></button>
+          <button className="commission-money" onClick={() => setPage('payouts')}><i><WalletCards /></i><small>ENTREPRENEUR COMMISSIONS</small><strong>{money(commissions)}</strong><span>{money(paidCommissions)} paid · {money(pendingCommissions)} to pay <ChevronRight /></span></button>
         </div>
       </article>
       <article className="card overview-tasks">
@@ -996,13 +1002,10 @@ function SingleManualOrderModal({ products, entrepreneurs, close, submit }) {
 }
 
 function AdminProducts(props) {
-  const { products, setProducts, notify } = props
+  const { products, categories=globalThis.__camyCategories||[], setCategories=globalThis.__camySetCategories, setProducts, notify } = props
   const [showImport, setShowImport] = useState(false)
   const [categoryFilter,setCategoryFilter]=useState('All')
-  const categories = [...new Set([
-    ...JSON.parse(localStorage.getItem('camy-product-categories-v2') || '[]'),
-    ...products.map(product => product.category),
-  ].filter(Boolean))]
+  const allCategories = [...new Set([...categories, ...products.map(product => product.category)].filter(Boolean))]
 
   const importProducts = imported => {
     setProducts(current => {
@@ -1020,14 +1023,13 @@ function AdminProducts(props) {
   }
 
   return <div className="admin-products-shell">
-    <AdminProductsCatalogue {...props} categoryFilter={categoryFilter} setCategoryFilter={setCategoryFilter} allCategories={categories} openImport={() => setShowImport(true)} />
-    {showImport && <ProductBulkImport products={products} categories={categories} onImport={importProducts} onClose={() => setShowImport(false)} />}
+    <AdminProductsCatalogue {...props} categories={categories} setCategories={setCategories} categoryFilter={categoryFilter} setCategoryFilter={setCategoryFilter} allCategories={allCategories} openImport={() => setShowImport(true)} />
+    {showImport && <ProductBulkImport products={products} categories={allCategories} onImport={importProducts} onClose={() => setShowImport(false)} />}
   </div>
 }
 
-function AdminProductsCatalogue({ products, setProducts, openProduct, openAdd, openAddCategory, notify, categoryFilter='All', setCategoryFilter, allCategories=[], openImport }) {
-  const [search,setSearch]=useState(''); const [categoryList,setCategoryList]=useStoredState('camy-product-categories-v2',['Cookware','Home Appliances','Electronics']); const [categoryEditor,setCategoryEditor]=useState(null); const visible=products.filter(p=>`${p.name} ${p.code} ${p.category}`.toLowerCase().includes(search.toLowerCase()))
-  useEffect(() => { const refresh=()=>setCategoryList(JSON.parse(localStorage.getItem('camy-product-categories-v2')||'[]')); window.addEventListener('camy-categories-updated',refresh); return () => window.removeEventListener('camy-categories-updated',refresh) }, [setCategoryList])
+function AdminProductsCatalogue({ products, categories:categoryList, setCategories:setCategoryList, setProducts, openProduct, openAdd, openAddCategory, notify, categoryFilter='All', setCategoryFilter, allCategories=[], openImport }) {
+  const [search,setSearch]=useState(''); const [categoryEditor,setCategoryEditor]=useState(null); const visible=products.filter(p=>`${p.name} ${p.code} ${p.category}`.toLowerCase().includes(search.toLowerCase()))
   const stock=async(id,delta)=>{const current=globalThis.__camyProducts||products;const next=current.map(item=>String(item.id)===String(id)?{...item,stock:Math.max(0,Number(item.stock)+delta)}:item);const baseStock=Object.fromEntries(current.map(item=>[String(item.id),Number(item.stock)]));try{const result=await api('/marketplace/catalog',{method:'POST',body:JSON.stringify({products:next,baseStock})});setProducts(result.state.products);window.dispatchEvent(new CustomEvent('camy-catalogue-saved',{detail:result.state.revision}));notify('Warehouse stock saved to MySQL')}catch(reason){notify(reason.message)}}
   const togglePublished=async product=>{const published=(product.published??true)===true;const current=globalThis.__camyProducts||products;const next=current.map(item=>String(item.id)===String(product.id)?{...item,published:!published}:item);const baseStock=Object.fromEntries(current.map(item=>[String(item.id),Number(item.stock)]));try{const result=await api('/marketplace/catalog',{method:'POST',body:JSON.stringify({products:next,baseStock})});setProducts(result.state.products);window.dispatchEvent(new CustomEvent('camy-catalogue-saved',{detail:result.state.revision}));notify(`${product.name} is now ${published?'Hidden':'Live'} and saved to MySQL`)}catch(reason){notify(reason.message)}}
   const categories=[...new Set([...categoryList,...products.map(p=>p.category)].filter(Boolean))].filter(category=>categoryFilter==='All'||category===categoryFilter)
@@ -1079,12 +1081,14 @@ function ManualOrderModal({ products, entrepreneurs, close, submit, saving=false
   const [entrepreneurId,setEntrepreneurId]=useState('')
   const [entrepreneurSearch,setEntrepreneurSearch]=useState('')
   const [productSearch,setProductSearch]=useState('')
+  const [productPickerOpen,setProductPickerOpen]=useState(false)
   const [items,setItems]=useState([])
+  const [formError,setFormError]=useState('')
   const [customer,setCustomer]=useState({name:'',phone:'',phone2:'',district:'Kurunegala',address:'',notes:'',source:'Phone call'})
   const entrepreneur=entrepreneurs.find(person=>person.id===entrepreneurId)
   const people=entrepreneurs.filter(person=>person.active!==false&&person.stage!=='Departed'&&`${person.name} ${person.id} ${person.phone||''} ${person.city||''}`.toLowerCase().includes(entrepreneurSearch.toLowerCase())).slice(0,8)
-  const results=available.filter(product=>!items.some(item=>String(item.productId)===String(product.id))&&`${product.name} ${product.code} ${product.category}`.toLowerCase().includes(productSearch.toLowerCase())).slice(0,8)
-  const addProduct=product=>{setItems(old=>[...old,{productId:product.id,name:product.name,code:product.code,image:product.image,camyPrice:Number(product.price),deliveryCost:payableDeliveryCost(product),sellPrice:Number(product.price),qty:1,stock:Number(product.stock)}]);setProductSearch('')}
+  const results=available.filter(product=>!items.some(item=>String(item.productId)===String(product.id))&&`${product.name} ${product.code} ${product.category}`.toLowerCase().includes(productSearch.toLowerCase()))
+  const addProduct=product=>{setItems(old=>[...old,{productId:product.id,name:product.name,code:product.code,image:product.image,camyPrice:Number(product.price),deliveryCost:payableDeliveryCost(product),sellPrice:Number(product.price),qty:1,stock:Number(product.stock)}]);setProductSearch('');setProductPickerOpen(false)}
   const updateItem=(id,key,value)=>setItems(old=>old.map(item=>String(item.productId)===String(id)?{...item,[key]:value}:item))
   const removeItem=id=>setItems(old=>old.filter(item=>String(item.productId)!==String(id)))
   const productSubtotal=items.reduce((sum,item)=>sum+Number(item.camyPrice)*Number(item.qty||0),0)
@@ -1092,16 +1096,18 @@ function ManualOrderModal({ products, entrepreneurs, close, submit, saving=false
   const camyCost=productSubtotal+deliveryTotal
   const clientTotal=items.reduce((sum,item)=>sum+Number(item.sellPrice||0)*Number(item.qty||0),0)+deliveryTotal
   const margin=clientTotal-camyCost
-  const validItems=items.length&&items.every(item=>Number(item.qty)>0&&Number(item.qty)<=item.stock&&Number(item.sellPrice)>=item.camyPrice)
-  const valid=entrepreneur&&validItems&&customer.name.trim()&&[customer.phone,customer.phone2].every(phone=>/^(?:\+94|0)7\d{8}$/.test(phone.replace(/[\s-]/g,'')))&&customer.district.trim()&&customer.address.trim()
-  const save=event=>{event.preventDefault();if(!valid||saving)return;submit({entrepreneurId,items:items.map(({productId,qty,sellPrice})=>({productId,qty:Number(qty),sellPrice:Number(sellPrice)})),customer:customer.name,phone:customer.phone,phone2:customer.phone2,district:customer.district,address:customer.address,notes:customer.notes,source:customer.source})}
+  const validItems=items.length>0&&items.every(item=>Number(item.qty)>0&&Number(item.qty)<=item.stock&&Number(item.sellPrice)>=item.camyPrice)
+  const validPhone=phone=>/^(?:0\d{9}|\+94\d{9})$/.test(String(phone||'').replace(/[\s()-]/g,''))
+  const validationIssues=[!entrepreneur&&'select an entrepreneur',!items.length&&'add at least one product',items.length&&!validItems&&'check product quantity and client price',!customer.name.trim()&&'enter the customer name',!validPhone(customer.phone)&&'enter a valid primary phone number',customer.phone2&&!validPhone(customer.phone2)&&'enter a valid alternative phone number',!customer.district.trim()&&'select a district',!customer.address.trim()&&'enter the delivery address'].filter(Boolean)
+  const valid=!validationIssues.length
+  const save=event=>{event.preventDefault();if(saving)return;if(!valid){setFormError(`Please ${validationIssues.join(', ')}.`);return}setFormError('');submit({entrepreneurId,items:items.map(({productId,qty,sellPrice})=>({productId,qty:Number(qty),sellPrice:Number(sellPrice)})),customer:customer.name,phone:customer.phone,phone2:customer.phone2,district:customer.district,address:customer.address,notes:customer.notes,source:customer.source})}
   return <Modal onClose={close} wide className="multi-order-modal admin-assisted-order"><form className="manual-order-v2 multi-order-form" onSubmit={save}>
     <header className="manual-order-heading"><span><ShoppingCart/></span><div><small>CAMY MULTI-PRODUCT COD ORDER</small><h2>Create an assisted client order</h2><p>Add multiple products, set the entrepreneur's selling price for each item, and confirm the combined commission before saving.</p></div></header>
     <section className="manual-step"><div className="manual-step-title"><i>1</i><div><h3>Select the entrepreneur</h3><p>All commission from this order will be transferred to the selected entrepreneur after delivery.</p></div></div><div className="smart-picker"><label><Search/><input value={entrepreneurSearch} onChange={event=>{setEntrepreneurSearch(event.target.value);setEntrepreneurId('')}} placeholder="Search member name, ID, phone, or city"/></label>{entrepreneurSearch&&!entrepreneur&&<div className="smart-results">{people.map(person=><button type="button" key={person.id} onClick={()=>{setEntrepreneurId(person.id);setEntrepreneurSearch(`${person.name} · ${person.id}`)}}><i>{person.initials||'CE'}</i><span><strong>{person.name}</strong><small>{person.id} · {person.phone||person.city}</small></span></button>)}</div>}</div>{entrepreneur&&<div className="selected-entrepreneur"><span>{entrepreneur.initials||'CE'}</span><div><small>COMMISSION RECIPIENT</small><strong>{entrepreneur.name}</strong><p>{entrepreneur.id} · {entrepreneur.phone||entrepreneur.city}</p></div><BadgeCheck/></div>}</section>
-    <section className="manual-step"><div className="manual-step-title"><i>2</i><div><h3>Build the product basket</h3><p>Add as many available products as needed. Each product can have its own quantity and client selling price.</p></div></div><div className="smart-picker"><label><Search/><input value={productSearch} onChange={event=>setProductSearch(event.target.value)} placeholder="Search and add another product"/></label>{productSearch&&<div className="smart-results product-results">{results.map(product=><button type="button" key={product.id} onClick={()=>addProduct(product)}><img src={product.image} alt=""/><span><strong>{product.name}</strong><small>{product.code} · CAMY {money(product.price)}</small></span><b><Plus/> Add</b></button>)}{!results.length&&<p>No additional matching product.</p>}</div>}</div><div className="multi-order-items">{items.map(item=><article key={item.productId}><img src={item.image} alt=""/><div><strong>{item.name}</strong><small>{item.code} · CAMY {money(item.camyPrice)} each{Number(item.deliveryCost)>0?` + ${money(item.deliveryCost)} delivery`:''}</small></div><label>Quantity<input type="number" min="1" max={item.stock} value={item.qty} onChange={event=>updateItem(item.productId,'qty',event.target.value)}/><small>{item.stock} available</small></label><label>Client price / item<input type="number" min={item.camyPrice} value={item.sellPrice} onChange={event=>updateItem(item.productId,'sellPrice',event.target.value)}/><small>{Number(item.sellPrice)<item.camyPrice?'Below CAMY price':`Margin ${money((Number(item.sellPrice)-item.camyPrice)*Number(item.qty||0))}`}</small></label><strong>{money((Number(item.sellPrice||0)+Number(item.deliveryCost||0))*Number(item.qty||0))}</strong><button type="button" onClick={()=>removeItem(item.productId)} aria-label={`Remove ${item.name}`}><Trash2/></button></article>)}{!items.length&&<div className="multi-order-empty"><PackageSearch/><strong>No products added yet</strong><span>Search above to start the order.</span></div>}</div><div className="manual-money-preview"><span><small>Product subtotal</small><strong>{money(productSubtotal)}</strong></span><span><small>Delivery charges</small><strong>{deliveryTotal?money(deliveryTotal):'Free'}</strong></span><span><small>CAMY total</small><strong>{money(camyCost)}</strong></span><span><small>Client COD total</small><strong>{money(clientTotal)}</strong></span><span><small>Entrepreneur commission</small><strong>{money(Math.max(0,margin))}</strong></span></div></section>
-    <section className="manual-step"><div className="manual-step-title"><i>3</i><div><h3>Customer and delivery</h3><p>CAMY collects the complete order total from this customer through Cash on Delivery.</p></div></div><div className="manual-customer-grid"><label>Customer name<input required value={customer.name} onChange={event=>setCustomer({...customer,name:event.target.value})}/></label><label>Phone number<input required value={customer.phone} onChange={event=>setCustomer({...customer,phone:event.target.value})} placeholder="07X XXX XXXX"/></label><label>District<input required value={customer.district} onChange={event=>setCustomer({...customer,district:event.target.value})}/></label><label>Delivery address<input required value={customer.address} onChange={event=>setCustomer({...customer,address:event.target.value})}/></label><label>Order source<select value={customer.source} onChange={event=>setCustomer({...customer,source:event.target.value})}><option>Phone call</option><option>WhatsApp</option><option>Walk-in</option><option>Admin assisted</option></select></label><label className="wide">Internal notes<textarea rows="2" value={customer.notes} onChange={event=>setCustomer({...customer,notes:event.target.value})}/></label></div></section>
-    <section className="manual-step supplemental-phone"><div className="manual-step-title"><i><Phone/></i><div><h3>Alternative customer phone</h3><p>A second contact number is required for delivery coordination.</p></div></div><div className="manual-customer-grid"><label>Alternative phone number<input required inputMode="tel" value={customer.phone2} onChange={event=>setCustomer({...customer,phone2:event.target.value})} placeholder="07X XXX XXXX"/></label></div></section>
-    <footer className="manual-order-total"><div><small>CLIENT PAYS CAMY BY COD</small><strong>{money(clientTotal)}</strong><span>{items.length} product{items.length===1?'':'s'} · Entrepreneur earns {money(Math.max(0,margin))}</span></div><button type="button" disabled={saving} onClick={close}>Cancel</button><Button type="submit" disabled={!valid||saving} icon={Check}>{saving?'Creating order…':'Create COD order'}</Button></footer>
+    <section className="manual-step"><div className="manual-step-title"><i>2</i><div><h3>Build the product basket</h3><p>Add as many available products as needed. Each product can have its own quantity and client selling price.</p></div></div><div className="smart-picker"><label><Search/><input value={productSearch} onFocus={()=>setProductPickerOpen(true)} onChange={event=>{setProductSearch(event.target.value);setProductPickerOpen(true)}} onKeyDown={event=>{if(event.key==='Escape')setProductPickerOpen(false)}} placeholder="Search or browse all available products"/></label>{productPickerOpen&&<div className="smart-results product-results"><header><strong>{productSearch?`${results.length} matching products`:`All available products (${results.length})`}</strong><small>Select a product to add it</small></header>{results.map(product=><button type="button" key={product.id} onMouseDown={event=>event.preventDefault()} onClick={()=>addProduct(product)}><img src={product.image} alt=""/><span><strong>{product.name}</strong><small>{product.code} · {product.category} · CAMY {money(product.price)} · {product.stock} available</small></span><b><Plus/> Add</b></button>)}{!results.length&&<p>No additional matching product.</p>}</div>}</div><div className="multi-order-items">{items.map(item=><article key={item.productId}><img src={item.image} alt=""/><div><strong>{item.name}</strong><small>{item.code} · CAMY {money(item.camyPrice)} each{Number(item.deliveryCost)>0?` + ${money(item.deliveryCost)} delivery`:''}</small></div><label>Quantity<input type="number" min="1" max={item.stock} value={item.qty} onChange={event=>updateItem(item.productId,'qty',event.target.value)}/><small>{item.stock} available</small></label><label>Client price / item<input type="number" min={item.camyPrice} value={item.sellPrice} onChange={event=>updateItem(item.productId,'sellPrice',event.target.value)}/><small>{Number(item.sellPrice)<item.camyPrice?'Below CAMY price':`Margin ${money((Number(item.sellPrice)-item.camyPrice)*Number(item.qty||0))}`}</small></label><strong>{money((Number(item.sellPrice||0)+Number(item.deliveryCost||0))*Number(item.qty||0))}</strong><button type="button" onClick={()=>removeItem(item.productId)} aria-label={`Remove ${item.name}`}><Trash2/></button></article>)}{!items.length&&<div className="multi-order-empty"><PackageSearch/><strong>No products added yet</strong><span>Search above to start the order.</span></div>}</div><div className="manual-money-preview"><span><small>Product subtotal</small><strong>{money(productSubtotal)}</strong></span><span><small>Delivery charges</small><strong>{deliveryTotal?money(deliveryTotal):'Free'}</strong></span><span><small>CAMY total</small><strong>{money(camyCost)}</strong></span><span><small>Client COD total</small><strong>{money(clientTotal)}</strong></span><span><small>Entrepreneur commission</small><strong>{money(Math.max(0,margin))}</strong></span></div></section>
+    <section className="manual-step"><div className="manual-step-title"><i>3</i><div><h3>Customer and delivery</h3><p>CAMY collects the complete order total from this customer through Cash on Delivery.</p></div></div><div className="manual-customer-grid"><label>Customer name<input required value={customer.name} onChange={event=>setCustomer({...customer,name:event.target.value})}/></label><label>Phone number<input required value={customer.phone} onChange={event=>setCustomer({...customer,phone:event.target.value})} placeholder="07X XXX XXXX"/></label><label>District<select required value={customer.district} onChange={event=>setCustomer({...customer,district:event.target.value})}>{districts.filter(district=>district!=='Other / outside Sri Lanka').map(district=><option key={district} value={district}>{district}</option>)}</select></label><label>Delivery address<input required value={customer.address} onChange={event=>setCustomer({...customer,address:event.target.value})}/></label><label>Order source<select value={customer.source} onChange={event=>setCustomer({...customer,source:event.target.value})}><option>Phone call</option><option>WhatsApp</option><option>Walk-in</option><option>Admin assisted</option></select></label><label className="wide">Internal notes<textarea rows="2" value={customer.notes} onChange={event=>setCustomer({...customer,notes:event.target.value})}/></label></div></section>
+    <section className="manual-step supplemental-phone"><div className="manual-step-title"><i><Phone/></i><div><h3>Alternative customer phone <small>(Optional)</small></h3><p>Add a second contact number only when the customer provides one.</p></div></div><div className="manual-customer-grid"><label>Alternative phone number <small>Optional</small><input inputMode="tel" value={customer.phone2} onChange={event=>setCustomer({...customer,phone2:event.target.value})} placeholder="07X XXX XXXX"/></label></div></section>
+    <footer className="manual-order-total"><div><small>CLIENT PAYS CAMY BY COD</small><strong>{money(clientTotal)}</strong><span>{items.length} product{items.length===1?'':'s'} · Entrepreneur earns {money(Math.max(0,margin))}</span>{formError&&<p className="manual-order-validation" role="alert">{formError}</p>}</div><button type="button" disabled={saving} onClick={close}>Cancel</button><Button type="submit" disabled={saving} icon={Check}>{saving?'Creating order…':'Create COD order'}</Button></footer>
   </form></Modal>
 }
 
@@ -1186,7 +1192,7 @@ function EnhancedCreditControl({ entrepreneurs, setEntrepreneurs, tiers, setTier
   const add=()=>{const last=ordered.length?ordered[ordered.length-1]:{sales:0,credit:0};const nextSales=Number(last.sales)+100000;const nextCredit=Number(last.credit)+10000;setTiers(old=>[...old,{id:`tier-${Date.now()}-${old.length}`,sales:nextSales,credit:nextCredit}]);notify(`Tier added: ${money(nextSales)} sales / ${money(nextCredit)} credit`)}
   const remove=id=>{if(tiers.length<2){notify('Keep at least one tier');return}if(window.confirm('Delete this credit tier?')){setTiers(old=>old.filter(t=>t.id!==id));notify('Credit tier deleted')}}
   const pending=settlements.filter(item=>item.status==='Pending verification')
-  const activeEntrepreneurs=entrepreneurs.filter(p=>p.active!==false&&p.stage!=='Departed'); const visible=activeEntrepreneurs.filter(p=>(filter==='All'||(filter==='Credit eligible'&&Number(p.credit)>0)||(filter==='No credit yet'&&Number(p.credit)<=0)||(filter==='Outstanding'&&Number(p.used)>0)||(filter==='High risk'&&Number(p.credit)>0&&Number(p.used)/Number(p.credit)>=.8))&&`${p.name||''} ${p.id||''} ${p.city||''}`.toLowerCase().includes(search.toLowerCase())); const limit=activeEntrepreneurs.reduce((s,p)=>s+Number(p.credit||0),0); const owed=activeEntrepreneurs.reduce((s,p)=>s+Number(p.used||0),0)
+  const activeEntrepreneurs=entrepreneurs.filter(p=>p.active!==false&&p.stage!=='Departed'); const visible=activeEntrepreneurs.filter(p=>(filter==='All'||(filter==='Credit eligible'&&Number(p.credit)>0)||(filter==='No credit yet'&&Number(p.credit)<=0)||(filter==='Outstanding'&&Number(p.used)>0)||(filter==='High risk'&&Number(p.credit)>0&&Number(p.used)/Number(p.credit)>=.8))&&`${p.name||''} ${p.id||''} ${p.city||''}`.toLowerCase().includes(search.toLowerCase())).sort((a,b)=>Number(b.used||0)-Number(a.used||0)||String(a.name||'').localeCompare(String(b.name||''))); const limit=activeEntrepreneurs.reduce((s,p)=>s+Number(p.credit||0),0); const owed=activeEntrepreneurs.reduce((s,p)=>s+Number(p.used||0),0)
   const available=Math.max(0,limit-owed)
   const utilization=limit?Math.round(owed/limit*100):0
   const creditAccounts=activeEntrepreneurs.filter(person=>Number(person.credit||0)>0)
@@ -1252,6 +1258,12 @@ function UserAccessPage({ users, setUsers, notify, currentUser }) {
 export function CommissionPayouts({ orders, openOrder }) {
   const [filter,setFilter]=useState('Ready to pay')
   const [search,setSearch]=useState('')
+  const [batch,setBatch]=useState(null)
+  const [batchReference,setBatchReference]=useState('')
+  const [batchFile,setBatchFile]=useState(null)
+  const [batchBusy,setBatchBusy]=useState(false)
+  const [batchError,setBatchError]=useState('')
+  const stagedBatchReceipt=useRef(null)
   const payoutOrders=orders.filter(order=>order.orderMode==='dropship'&&Number(order.entrepreneurMargin||0)>0)
   const ready=payoutOrders.filter(order=>['Delivered','Exchange completed'].includes(order.status)&&order.payoutStatus==='pending_transfer')
   const waiting=payoutOrders.filter(order=>!['Delivered','Exchange completed','Returned','Rejected','Cancelled'].includes(order.status)&&order.payoutStatus==='pending_delivery')
@@ -1260,7 +1272,13 @@ export function CommissionPayouts({ orders, openOrder }) {
   const matchesStatus=order=>filter==='All'||(filter==='Ready to pay'&&ready.includes(order))||(filter==='Waiting for delivery'&&waiting.includes(order))||(filter==='Paid'&&paid.includes(order))||(filter==='Needs review'&&review.includes(order))
   const visible=payoutOrders.filter(order=>matchesStatus(order)&&`${order.id} ${order.entrepreneur} ${order.entrepreneurId} ${order.customer} ${order.phone}`.toLowerCase().includes(search.toLowerCase())).sort((a,b)=>String(b.deliveredAt||b.updatedAt||b.date).localeCompare(String(a.deliveredAt||a.updatedAt||a.date)))
   const statusFor=order=>order.payoutStatus==='paid'?'Paid':order.payoutStatus==='reversal_required'?'Needs review':order.payoutStatus==='pending_transfer'?'Ready to pay':'Waiting for delivery'
+  const readyFor=order=>ready.filter(item=>String(item.entrepreneurId)===String(order.entrepreneurId))
+  const openBatch=order=>{setBatch(readyFor(order));setBatchReference('');setBatchFile(null);setBatchError('');stagedBatchReceipt.current=null}
+  const closeBatch=()=>{if(batchBusy)return;if(batch?.[0])cancelPayoutReceipt(batch[0].id,stagedBatchReceipt.current);setBatch(null);setBatchFile(null);stagedBatchReceipt.current=null}
+  const saveBatch=async event=>{event.preventDefault();if(!batch?.length)return;if(!batchReference.trim())return setBatchError('Enter the bank transfer reference.');if(!batchFile)return setBatchError('Attach the bank transfer receipt.');setBatchBusy(true);setBatchError('');try{const first=batch[0];const receiptUpload=await uploadPayoutReceipt(first.id,batchFile,stagedBatchReceipt.current,value=>{stagedBatchReceipt.current=value});await api('/marketplace/payouts/batch',{method:'POST',timeoutMs:60000,body:JSON.stringify({orderIds:batch.map(order=>order.id),reference:batchReference.trim(),receiptUpload})});stagedBatchReceipt.current=null;setBatch(null);setBatchFile(null);window.dispatchEvent(new Event('camy-business-updated'))}catch(reason){setBatchError(reason.message)}finally{setBatchBusy(false)}}
+  const batchTotal=batch?.reduce((sum,order)=>sum+Number(order.entrepreneurMargin||0),0)||0
   return <div className="content-page commission-page">
+    {batch&&<Modal onClose={closeBatch}><form className="form-modal commission-batch-form" onSubmit={saveBatch}><span className="modal-kicker">COMBINED COMMISSION PAYMENT</span><h2>Pay {batch[0]?.entrepreneur} once</h2><p>One bank transfer and one receipt will close all {batch.length} ready commission records below.</p><div className="commission-batch-orders">{batch.map(order=><div key={order.id}><span><strong>{order.id}</strong><small>{displayDate(order.deliveredAt||order.date)}</small></span><b>{money(order.entrepreneurMargin)}</b></div>)}<footer><span>Total to transfer</span><strong>{money(batchTotal)}</strong></footer></div><label>Bank transfer reference<input required maxLength="120" value={batchReference} onChange={event=>setBatchReference(event.target.value)} placeholder="Example: TXN-2026-001"/></label><div className="camy-payout-proof"><InvoiceAttachment kind="receipt" file={batchFile} onChange={file=>{if(stagedBatchReceipt.current?.file!==file){cancelPayoutReceipt(batch[0].id,stagedBatchReceipt.current);stagedBatchReceipt.current=null}setBatchFile(file);setBatchError('')}} disabled={batchBusy}/></div>{batchError&&<p className="market-error" role="alert">{batchError}</p>}<Button type="submit" icon={Banknote} disabled={batchBusy||!batchReference.trim()||!batchFile}>{batchBusy?'Saving combined payout…':`Pay ${money(batchTotal)} and save one receipt`}</Button></form></Modal>}
     <PageTitle eyebrow="ENTREPRENEUR PAYMENTS" title="Pay entrepreneur commissions" text="See what CAMY must pay for each order, record the payment, and keep its receipt and reference together."><Button variant="secondary" icon={Download} onClick={()=>exportReport('camy-commission-payouts.xlsx',visible)}>Download payment list</Button></PageTitle>
     <section className="commission-simple-guide" aria-label="Commission payment process"><div><small>PAYMENT PROCESS</small><strong>How commission payment works</strong></div><span><i>1</i><em>Customer receives the order</em></span><b><ArrowRight/></b><span><i>2</i><em>CAMY collects the payment</em></span><b><ArrowRight/></b><span><i>3</i><em>CAMY pays the entrepreneur</em></span></section>
     <section className="commission-kpis">
@@ -1278,7 +1296,7 @@ export function CommissionPayouts({ orders, openOrder }) {
         <div><small>CUSTOMER PAID CAMY</small><strong>{money(order.amount)}</strong><p>{order.clientPaymentStatus||'Cash on delivery'}</p></div>
         <div><small>CAMY PRODUCT AMOUNT</small><strong>{money(order.camyCost)}</strong><p>Amount CAMY keeps</p></div>
         <div className="commission-amount"><small>PAY ENTREPRENEUR</small><strong>{money(order.entrepreneurMargin)}</strong>{order.payoutStatus==='pending_transfer'&&<p>Ready to pay now</p>}<Status value={statusFor(order)}/></div>
-        <button type="button" className="commission-open" onClick={()=>openOrder(order)}><span>{order.payoutStatus==='pending_transfer'?'Record payment':'View details'}</span><ArrowRight/></button>
+        <div className="commission-row-actions">{order.payoutStatus==='pending_transfer'&&readyFor(order).length>1&&<button type="button" className="commission-pay-all" onClick={()=>openBatch(order)}><span>Pay all {readyFor(order).length}</span><small>{money(readyFor(order).reduce((sum,item)=>sum+Number(item.entrepreneurMargin||0),0))}</small></button>}<button type="button" className="commission-open" onClick={()=>openOrder(order)}><span>{order.payoutStatus==='pending_transfer'?'Pay this only':'View details'}</span><ArrowRight/></button></div>
       </article>)}</div>
       {!visible.length&&<Empty icon={Banknote} title={payoutOrders.length?'No payouts match this view':'No commission records yet'} text={payoutOrders.length?'Choose another status or clear the search.':'Delivered COD orders with entrepreneur commission will appear here automatically.'}/>}
     </article>
@@ -1290,10 +1308,10 @@ function Empty({ icon:Icon,title,text }) { return <div className="empty"><span><
 
 function Modal({ children, onClose, wide=false, className='' }) { return <PortalOverlay className="modal-layer" onClose={onClose} label="CAMY details"><div className={`modal-v2 ${wide?'wide':''} ${className}`.trim()}><button className="modal-x" onClick={onClose} aria-label="Close dialog"><X/></button>{children}</div></PortalOverlay> }
 
-function ProductEditor({ product, close, setProducts, saveProduct, notify }) {
+function ProductEditor({ product, categories=globalThis.__camyCategories||[], close, setProducts, saveProduct, notify }) {
   const [mediaBusy,setMediaBusy]=useState(false)
   const [saving,setSaving]=useState(false)
-  const [categories]=useStoredState('camy-product-categories-v2',['Cookware','Home Appliances','Electronics']); const [draft,setDraft]=useState({...product,...productCosts(product),specs:Array.isArray(product.specs)?product.specs.join(', '):product.specs||''})
+  const [draft,setDraft]=useState({...product,...productCosts(product),specs:Array.isArray(product.specs)?product.specs.join(', '):product.specs||''})
   const update=(key,value)=>setDraft(old=>({...old,[key]:value}))
   const save=async()=>{if(saving)return;setSaving(true);const saved=await saveProduct({...draft,...productCosts(draft),stock:Number(draft.stock),rating:Number(draft.rating),specs:String(draft.specs).split(',').map(s=>s.trim()).filter(Boolean)});setSaving(false);if(saved)close()}
   useEffect(()=>{const commit=async()=>{if(saving)return;setSaving(true);await saveProduct({...draft,...productCosts(draft),stock:Number(draft.stock),rating:Number(draft.rating),specs:String(draft.specs).split(',').map(s=>s.trim()).filter(Boolean)});setSaving(false)};window.addEventListener('camy-product-cost-commit',commit);return()=>window.removeEventListener('camy-product-cost-commit',commit)},[draft,saving,saveProduct])
@@ -1301,7 +1319,7 @@ function ProductEditor({ product, close, setProducts, saveProduct, notify }) {
   return <div className="admin-product-editor"><div className="editor-preview"><div className="editor-image"><img src={draft.image} alt={draft.name} onError={event=>{event.currentTarget.style.display='none'}} /></div>{draft.image && <a className="editor-original-image" href={draft.image} target="_blank" rel="noopener noreferrer">View original image ?</a>}<span>LIVE PREVIEW</span><h3>{draft.name||'Product name'}</h3><p>{draft.category||'Category'} · {draft.code||'Model code'}</p><strong>{money(productCosts(draft).price)}</strong></div><form className="editor-fields" onSubmit={event=>{event.preventDefault();if(!mediaBusy)save()}}><div className="editor-heading"><div><span>CATALOGUE ITEM</span><h2>Edit product</h2></div><button type="button" className="editor-delete" onClick={remove}><Trash2 /> Delete</button></div><label>Product name<input required value={draft.name} onChange={event=>update('name',event.target.value)} /></label><div className="two-fields"><label>Category<select value={draft.category} onChange={event=>update('category',event.target.value)}>{categories.map(category=><option key={category}>{category}</option>)}</select></label><label>Model / code<input required value={draft.code} onChange={event=>update('code',event.target.value)} /></label></div><ProductCostEditor product={draft} onChange={setDraft}/><div className="two-fields"><label>Stock<input required min="0" type="number" value={draft.stock} onChange={event=>update('stock',event.target.value)} /></label></div><div className="two-fields"><label>Tag<input value={draft.tag||''} onChange={event=>update('tag',event.target.value)} placeholder="Best seller" /></label><label>Rating<input min="0" max="5" step="0.1" type="number" value={draft.rating||0} onChange={event=>update('rating',event.target.value)} /></label></div><ProductMediaEditor onBusyChange={setMediaBusy} product={draft} onChange={changes=>setDraft(old=>({...old,...changes}))}/><label>Description<textarea rows="3" value={draft.description||''} onChange={event=>update('description',event.target.value)} placeholder="Describe the product for customers" /></label><label>Specifications <small>Separate each item with a comma</small><textarea rows="3" value={draft.specs} onChange={event=>update('specs',event.target.value)} placeholder="Durable finish, Easy to clean, 1-year warranty" /></label><label>Warranty<input value={draft.warranty||''} onChange={event=>update('warranty',event.target.value)} placeholder="1 year" /></label><Button type="submit" disabled={mediaBusy} icon={Check}>Save product changes</Button></form></div>
 }
 
-function ProductModal({ product, close, addToCart, admin, readOnly = false, setProducts, deleteProduct, notify }) {
+function ProductModal({ product, categories, close, addToCart, admin, readOnly = false, setProducts, deleteProduct, notify }) {
   const [draft,setDraft]=useState(product); const [faq,setFaq]=useState(false)
   const save=()=>{setProducts(old=>old.map(p=>p.id===product.id?draft:p));notify('Product changes saved');close()}
   const saveProduct=async updated=>{try{const current=globalThis.__camyProducts||[];const products=current.map(item=>String(item.id)===String(updated.id)?updated:item);const baseStock=Object.fromEntries(current.map(item=>[String(item.id),Number(item.stock)]));const result=await api('/marketplace/catalog',{method:'POST',body:JSON.stringify({products,baseStock})});setProducts(result.state.products);window.dispatchEvent(new CustomEvent('camy-catalogue-saved',{detail:result.state.revision}));notify('Product price, stock and details saved to MySQL');return true}catch(reason){notify(reason.message);return false}}
@@ -2089,7 +2107,7 @@ export default function App() {
   const [mode,setMode]=useState('entrepreneur'); const [page,setPage]=useState('home'); const [menu,setMenu]=useState(false)
   const [orderInitialFilter,setOrderInitialFilter]=useState('All')
   const [orderViewKey,setOrderViewKey]=useState(0)
-  const [products,setProducts]=useState([]); const [orders,setOrders]=useState([]); const [entrepreneurs,setEntrepreneurs]=useState([]); const [tiers,setTiers]=useState([]); const [notifications,setNotifications]=useState([]); const [systemUsers,setSystemUsers]=useState([]); const [profile,setProfile]=useState({id:'',name:'',nic:'',phone:'',email:'',address:'',bank:'',branch:'',accountName:'',account:'',joined:new Date().toISOString().slice(0,10),image:'',exitRequest:null})
+  const [products,setProducts]=useState([]); const [categories,setCategories]=useState([]); const [orders,setOrders]=useState([]); const [entrepreneurs,setEntrepreneurs]=useState([]); const [tiers,setTiers]=useState([]); const [notifications,setNotifications]=useState([]); const [systemUsers,setSystemUsers]=useState([]); const [profile,setProfile]=useState({id:'',name:'',nic:'',phone:'',email:'',address:'',bank:'',branch:'',accountName:'',account:'',joined:new Date().toISOString().slice(0,10),image:'',exitRequest:null})
   const [favourites,setFavourites]=useStoredState('camy-favourites-v2',[]); const [settlements,setSettlements]=useState([]); const [cart,setCart]=useState([]); const [cartOpen,setCartOpen]=useState(false); const [notifyOpen,setNotifyOpen]=useState(false); const [globalQuery,setGlobalQuery]=useState(''); const [productModal,setProductModal]=useState(null); const [orderModal,setOrderModal]=useState(null); const [settlementModal,setSettlementModal]=useState(false); const [addEntrepreneur,setAddEntrepreneur]=useState(false); const [personModal,setPersonModal]=useState(null); const orderReturnRef=useRef(null); const [addProduct,setAddProduct]=useState(false); const [addCategory,setAddCategory]=useState(false); const [toast,setToast]=useState('')
   const [orderCartCount,setOrderCartCount]=useState(0)
   const [orderWorkspaceView,setOrderWorkspaceView]=useState('catalogue')
@@ -2108,13 +2126,15 @@ export default function App() {
     })
   }, [authUser, mode, page])
   useEffect(()=>{window.scrollTo({top:0,left:0,behavior:'instant'});document.querySelector('.app-v2>main')?.scrollTo?.({top:0,left:0,behavior:'instant'})},[page,mode])
-  const [stockRequests,setStockRequests]=useState([]); const [shopInventory,setShopInventory]=useState([]); globalThis.__camyCreditRequests=stockRequests; globalThis.__camyCreditSettlements=settlements; globalThis.__camyProducts=products
+  const [stockRequests,setStockRequests]=useState([]); const [shopInventory,setShopInventory]=useState([]); globalThis.__camyCreditRequests=stockRequests; globalThis.__camyCreditSettlements=settlements; globalThis.__camyProducts=products; globalThis.__camyCategories=categories
   const [catalogueLive,setCatalogueLive]=useState(false)
   const [camyBank,setCamyBank]=useState(null)
   const catalogueBaseStock=useRef({})
   const catalogueRevision=useRef(0)
   const productDraft=useRef(false); const tierDraft=useRef(false)
   const editProducts=update=>{productDraft.current=true;setProducts(update)}
+  const editCategories=update=>{productDraft.current=true;setCategories(update)}
+  globalThis.__camySetCategories=editCategories
   const editTiers=update=>{tierDraft.current=true;setTiers(update)}
   useEffect(()=>{const saved=event=>{productDraft.current=false;catalogueRevision.current=Number(event.detail||catalogueRevision.current)};window.addEventListener('camy-catalogue-saved',saved);return()=>window.removeEventListener('camy-catalogue-saved',saved)},[])
   const syncLiveProducts=(serverProducts=[],revision=0)=>{
@@ -2146,6 +2166,7 @@ export default function App() {
   useEffect(()=>{const open=event=>{const product=products.find(item=>item.name===event.detail?.name);if(product)setProductModal(product)};window.addEventListener('camy-view-order-product',open);return()=>window.removeEventListener('camy-view-order-product',open)},[products])
   useEffect(()=>{const show=event=>notify(event.detail||'Finance record updated');window.addEventListener('camy-finance-message',show);return()=>window.removeEventListener('camy-finance-message',show)},[])
   useEffect(()=>{const open=()=>setPage('credit-stock');window.addEventListener('camy-open-stock-supply',open);return()=>window.removeEventListener('camy-open-stock-supply',open)},[])
+  useEffect(()=>{if(!authUser||passwordResetRequired||authUser.role==='entrepreneur')return;let active=true;api('/marketplace/state').then(state=>{if(!active||productDraft.current)return;const next=state.categories?.length?state.categories:[...new Set((state.products||[]).map(product=>product.category).filter(Boolean))];setCategories(next);localStorage.setItem('camy-product-categories-v2',JSON.stringify(next));window.dispatchEvent(new Event('camy-categories-updated'))}).catch(()=>{});return()=>{active=false}},[authUser?.id,passwordResetRequired,refreshVersion])
   useEffect(()=>{const open=event=>{if(!event.detail)return;const target=typeof event.detail==='string'?{page:event.detail}:event.detail;setNotifyOpen(false);if(target.page==='orders'){setOrderInitialFilter(target.filter||'All');setOrderViewKey(value=>value+1)}setPage(target.page)};window.addEventListener('camy-open-admin-notification',open);return()=>window.removeEventListener('camy-open-admin-notification',open)},[])
   useEffect(()=>{const update=event=>setOrderCartCount(Number(event.detail)||0);window.addEventListener('camy-order-cart-count',update);return()=>window.removeEventListener('camy-order-cart-count',update)},[])
   useEffect(()=>{
@@ -2156,7 +2177,7 @@ export default function App() {
   },[page,mode])
   useEffect(()=>{if(!authUser||passwordResetRequired)return;let active=true;let profileSynced=false;const refresh=async()=>{try{if(authUser.role==='entrepreneur'&&!profileSynced){await api('/marketplace/profile',{method:'POST',body:'{}'});profileSynced=true}let state=await api('/marketplace/state');if(!active)return;syncLiveProducts(state.products||[],state.revision);setCatalogueLive(Boolean(state.catalogue_live));setCamyBank(state.camyBank || null);if(!tierDraft.current)setTiers(old=>JSON.stringify(old)===JSON.stringify(state.tiers||[])?old:state.tiers||[]);if(authUser.role!=='entrepreneur')setEntrepreneurs(old=>JSON.stringify(old)===JSON.stringify(state.entrepreneurs||[])?old:state.entrepreneurs||[]);if(authUser.role==='entrepreneur'){const network=state.entrepreneurs||[];const merged=state.self?network.map(person=>String(person.id)===String(state.self.id)?{...person,...state.self}:person):network;const complete=state.self&&!merged.some(person=>String(person.id)===String(state.self.id))?[...merged,state.self]:merged;setEntrepreneurs(old=>JSON.stringify(old)===JSON.stringify(complete)?old:complete)}setSettlements(state.settlements||[]);setStockRequests(state.requests||[]);setShopInventory(state.inventory||[]);setOrders(state.orders||[]);setSyncError('');setMarketReady(true)}catch(reason){if(active)setSyncError(reason.message)}};refresh();const tick=()=>{if(!document.hidden)refresh()};const timer=setInterval(tick,15000);const visible=()=>{if(!document.hidden)refresh()};document.addEventListener('visibilitychange',visible);return()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',visible)}},[authUser?.id,passwordResetRequired,refreshVersion])
   const [savingCatalogue,setSavingCatalogue]=useState(false)
-  const saveCatalogue=async()=>{setSavingCatalogue(true);try{const result=await api('/marketplace/catalog',{method:'POST',body:JSON.stringify({products,baseStock:catalogueBaseStock.current,revision:catalogueRevision.current})});productDraft.current=false;setProducts(result.state.products);catalogueRevision.current=result.state.revision;catalogueBaseStock.current=Object.fromEntries(result.state.products.map(product=>[String(product.id),Number(product.stock)]));notify('Catalogue saved to MySQL')}catch(reason){notify(reason.message)}finally{setSavingCatalogue(false)}}
+  const saveCatalogue=async()=>{setSavingCatalogue(true);try{const result=await api('/marketplace/catalog',{method:'POST',body:JSON.stringify({products,categories,baseStock:catalogueBaseStock.current,revision:catalogueRevision.current})});productDraft.current=false;setProducts(result.state.products);setCategories(result.state.categories||[]);catalogueRevision.current=result.state.revision;catalogueBaseStock.current=Object.fromEntries(result.state.products.map(product=>[String(product.id),Number(product.stock)]));notify('Catalogue and categories saved to MySQL')}catch(reason){notify(reason.message)}finally{setSavingCatalogue(false)}}
   const saveCreditRules=async()=>{try{const result=await api('/admin/credit-tiers',{method:'POST',body:JSON.stringify({tiers})});tierDraft.current=false;setTiers(result.state.tiers);setEntrepreneurs(result.state.entrepreneurs);if(!productDraft.current)catalogueRevision.current=result.state.revision;notify('Credit rules saved and verified sales recalculated')}catch(reason){notify(reason.message)}}
   const login=(user,resetRequired)=>applySession(user,resetRequired)
   const logout=async()=>{try{await api('/auth/logout',{method:'POST'})}catch{/* Clear the local session view even if the API is stopping. */}setAuthUser(null);setMarketReady(false);setCatalogueLive(false);setPasswordResetRequired(false);setMenu(false)}
@@ -2256,7 +2277,7 @@ export default function App() {
   }
   const createEntrepreneur=async(form)=>{try{const result=await api('/admin/entrepreneurs',{method:'POST',body:JSON.stringify(form)});setEntrepreneurs(old=>[...old,result.entrepreneur]);window.dispatchEvent(new Event('camy-business-updated'));notify(`${result.entrepreneur.name} account created · ${result.entrepreneur.id}`);return true}catch(reason){notify(reason.message);throw reason}}
   const createProduct=(form)=>{editProducts(old=>[...old,{...form,id:Date.now(),published:true,price:Number(form.price),stock:Number(form.stock),image:form.image||'/products/classic-set.png',tag:form.tag||'New',rating:Number(form.rating||5),warranty:form.warranty||'1 year',description:form.description||'New CAMY catalogue product.',specs:form.specs?.length?form.specs:['CAMY quality assured','Ready for entrepreneur orders']}]);notify('Product added to catalogue')}
-  const createCategory=(name)=>{const key='camy-product-categories-v2';const existing=JSON.parse(localStorage.getItem(key)||'[]');if(existing.some(category=>category.toLowerCase()===name.toLowerCase())){notify('That category already exists');return}localStorage.setItem(key,JSON.stringify([...existing,name]));window.dispatchEvent(new Event('camy-categories-updated'));setAddCategory(false);notify(`${name} category created`)}
+  const createCategory=(name)=>{if(categories.some(category=>category.toLowerCase()===name.toLowerCase())){notify('That category already exists');return}editCategories(old=>[...old,name]);setAddCategory(false);notify(`${name} category created. Save catalogue changes to publish it.`)}
   const submitStockRequest=async request=>{
     try{
       const result=await api('/marketplace/requests',{method:'POST',body:JSON.stringify(request)})

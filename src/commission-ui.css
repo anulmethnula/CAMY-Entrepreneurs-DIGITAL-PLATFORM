@@ -399,6 +399,11 @@
 .admin-shell[data-page="payouts"] .commission-open:hover { border-color:#77b2cf;color:#0d557a;background:#dff0f7;transform:translateY(-1px); }
 .admin-shell[data-page="payouts"] .commission-row.ready-to-pay .commission-open { border-color:var(--payout-red);color:#fff;background:linear-gradient(145deg,#e4433d,#cc2c2e);box-shadow:0 6px 14px rgba(184,42,42,.16); }
 .admin-shell[data-page="payouts"] .commission-row.ready-to-pay .commission-open:hover { border-color:#b92326;background:#b92326; }
+.admin-shell[data-page="payouts"] .commission-row-actions{display:grid;gap:6px;align-self:stretch;align-content:center}
+.admin-shell[data-page="payouts"] .commission-pay-all{min-height:42px;padding:6px 10px;border:1px solid #16866d;border-radius:9px;color:#fff;background:linear-gradient(145deg,#159176,#08745f);font:inherit;font-size:9px;font-weight:850;cursor:pointer;box-shadow:0 6px 14px rgba(8,116,95,.16)}
+.admin-shell[data-page="payouts"] .commission-pay-all span,.admin-shell[data-page="payouts"] .commission-pay-all small{display:block}.admin-shell[data-page="payouts"] .commission-pay-all small{margin-top:2px;color:#d8fff2;font-size:8px}
+.admin-shell[data-page="payouts"] .commission-pay-all:hover{background:#076653;transform:translateY(-1px)}
+.commission-batch-form{width:min(560px,100%)}.commission-batch-orders{margin:4px 0 8px;border:1px solid #dce8ed;border-radius:14px;overflow:hidden;background:#f8fbfc}.commission-batch-orders>div,.commission-batch-orders>footer{padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:20px;border-bottom:1px solid #e1eaee}.commission-batch-orders>div span>*{display:block}.commission-batch-orders>div small{margin-top:3px;color:#78909e;font-size:9px}.commission-batch-orders>div b{color:#15785f}.commission-batch-orders>footer{border:0;color:#fff;background:#123f5a}.commission-batch-orders>footer strong{font-size:20px}
 .admin-shell[data-page="payouts"] .commission-page :is(button,input,a):focus-visible { outline:3px solid rgba(42,134,175,.3);outline-offset:2px; }
 .admin-shell[data-page="payouts"] .commission-page button { transition:color .16s ease,background-color .16s ease,border-color .16s ease,box-shadow .16s ease,transform .16s ease; }
 
@@ -418,6 +423,7 @@
   .admin-shell[data-page="payouts"] .commission-order { grid-column:1/-1;padding-bottom:13px;border-bottom:1px solid #e8eef2; }
   .admin-shell[data-page="payouts"] .commission-amount { align-self:stretch; }
   .admin-shell[data-page="payouts"] .commission-open { grid-column:1/-1;width:100%; }
+  .admin-shell[data-page="payouts"] .commission-row-actions{grid-column:1/-1;grid-template-columns:1fr 1fr}.admin-shell[data-page="payouts"] .commission-row-actions .commission-open{grid-column:auto}
 }
 @media(max-width:980px){
   .admin-shell[data-page="payouts"] .commission-simple-guide { grid-template-columns:1fr 1fr 1fr;gap:12px; }
@@ -463,6 +469,7 @@
   .admin-shell[data-page="payouts"] .commission-row > div:nth-child(4) { grid-column:1/-1; }
   .admin-shell[data-page="payouts"] .commission-amount { grid-column:1/-1; }
   .admin-shell[data-page="payouts"] .commission-open { grid-column:1/-1;min-height:44px; }
+  .admin-shell[data-page="payouts"] .commission-row-actions{grid-column:1/-1;grid-template-columns:1fr}.admin-shell[data-page="payouts"] .commission-row-actions .commission-open{grid-column:auto}
 }
 @media(prefers-reduced-motion:reduce){
   .admin-shell[data-page="payouts"] *,
