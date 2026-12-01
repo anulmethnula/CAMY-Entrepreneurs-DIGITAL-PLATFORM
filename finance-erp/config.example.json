@@ -1,0 +1,13 @@
+{
+  "database": {
+    "host": "127.0.0.1",
+    "port": 3306,
+    "name": "REPLACE_WITH_EXISTING_CAMY_DATABASE",
+    "user": "REPLACE_WITH_SELECT_ONLY_USER",
+    "password": "REPLACE_PRIVATELY"
+  },
+  "accounts": {
+    "finance@example.invalid": "REPLACE_WITH_PASSWORD_HASH"
+  },
+  "allowLocalHttp": false
+}
