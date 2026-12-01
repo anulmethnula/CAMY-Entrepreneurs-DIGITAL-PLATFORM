@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'camy-mobile-v14-simple-payment-status'
+const CACHE_VERSION = 'camy-mobile-v15-hosting-release'
 const APP_SHELL = ['/', '/register', '/site.webmanifest', '/camy-logo-transparent.png', '/camy-logo-tight.png']
 
 self.addEventListener('install', event => {

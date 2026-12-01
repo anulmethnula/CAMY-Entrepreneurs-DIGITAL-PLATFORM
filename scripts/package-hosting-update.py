@@ -7,10 +7,10 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / 'dist'
-OUTPUT = ROOT / 'production-package' / 'CAMY-HOSTING-UPDATE-2026-12-01-v8.zip'
+OUTPUT = ROOT / 'production-package' / 'CAMY-HOSTING-UPDATE-2026-12-01-v9.zip'
 REQUIRED = {'index.html', 'register.html', '.htaccess', 'sw.js', 'site.webmanifest', 'api/index.php', 'api/config.php', 'api/direct_sales.php', 'api/sales_corrections.php', 'api/direct-sales-schema.sql', 'api/.htaccess'}
 
-instructions = '''CAMY HOSTING UPDATE - 1 DECEMBER 2026 (V8)
+instructions = '''CAMY HOSTING UPDATE - 1 DECEMBER 2026 (V9)
 
 FOR THE EXISTING camymarket.com INSTALLATION
 
@@ -30,7 +30,7 @@ A blank or cleared optional discount means zero. Negative/invalid
 discounts still fail validation and identify the affected product.
 
 1. Back up the existing public_html, private folder and database.
-2. Upload CAMY-HOSTING-UPDATE-2026-12-01-v8.zip into the active public_html.
+2. Upload CAMY-HOSTING-UPDATE-2026-12-01-v9.zip into the active public_html.
 3. Extract the ZIP there and allow existing files to be overwritten.
    index.html, assets/ and api/ must be directly inside public_html.
 4. Keep the existing private/camy.env and all private uploads unchanged.
@@ -101,7 +101,7 @@ missing = REQUIRED - files.keys()
 if missing:
     raise RuntimeError('Missing hosting files: ' + ', '.join(sorted(missing)))
 assert files['.htaccess'] == (ROOT / 'scripts' / 'production.htaccess').read_bytes()
-assert b'camy-mobile-v14-simple-payment-status' in files['sw.js']
+assert b'camy-mobile-v15-hosting-release' in files['sw.js']
 assert b'direct-sales-schema.sql' in files['api/config.php']
 assert b'direct_sales.php' in files['api/marketplace.php']
 assert files['api/direct-sales-schema.sql'].count(b'CREATE TABLE IF NOT EXISTS') == 4

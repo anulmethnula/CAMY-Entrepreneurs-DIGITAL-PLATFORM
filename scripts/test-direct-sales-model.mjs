@@ -36,9 +36,9 @@ const sheets=directSaleSheets([sale,pending]);assert.equal(sheets[0].rows.length
 assert.equal(filterDirectSales([sale,pending],{paymentStatus:'Verification Pending'}).length,1)
 assert.equal(filterDirectSales([sale,pending],{search:'0771234567',from:'2026-11-10',to:'2026-11-10'}).length,2)
 const data={orders:[],entrepreneurs:[],products:[],settlements:[],directSales:[sale,pending],directStockMovements:[{saleId:sale.id,type:'Direct Sale - Outgoing',at:'2026-11-10',qty:2}],access:{finance:true,directSales:true,directFinance:true}}
-assert.equal(buildReport('pending',data).rows.length,0);assert.equal(buildReport('credit',data).rows.length,0);assert.equal(buildReport('orders',data).rows.length,0)
+assert.equal(buildReport('pending',data).rows.length,0);assert.equal(buildReport('credit',data).rows.length,0);assert.equal(buildReport('orders',data).rows.length,2,'Unified sales report includes direct sales')
 const direct=buildReport('direct',data);assert.equal(direct.rows.length,2);assert.equal(direct.extra.length,3)
-assert.equal(buildReport('finance',data).extra[0].rows.find(r=>r.metric==='Direct verified bank transfers').amount,0)
+assert.equal(buildReport('finance',data).rows.find(r=>r.metric==='Direct verified bank transfers').amount,0)
 assert.equal(buildReport('products',data).extra[0].rows.length,1)
 const workbook=createWorkbook(sheets.map(s=>({...s,showTotals:false}))),xml=new TextDecoder().decode(workbook)
 assert.equal(new DataView(workbook.buffer).getUint32(0,true),0x04034b50);assert(!xml.includes('<f>'));assert(xml.includes('0771234567'));assert(xml.includes('00123'));assert(xml.includes('Direct Sale Payments'))
