@@ -1,6 +1,38 @@
 <?php
 declare(strict_types=1);
 
+function catalogue_demo_data(): array {
+    $legacy=json_decode((string)file_get_contents(data_path('demo_catalog.json')),true,64,JSON_THROW_ON_ERROR);
+    $rows=json_decode((string)file_get_contents(data_path('camy_price_list.json')),true,64,JSON_THROW_ON_ERROR);
+    $categoryNames=['AC'=>'Air Conditioners','COOK WARE'=>'Cookware','TV'=>'Televisions','NATIONAL MIXER GRINDER'=>'Mixer Grinders','MIXER GRINDER-CAMY'=>'Mixer Grinders','CAMY MIXER GRINDER NEW'=>'Mixer Grinders'];
+    $products=[];
+    foreach($rows as $index=>$row){
+        $airConditioner=$row['category']==='AC';$article=(string)$row['article'];
+        $category=$categoryNames[$row['category']] ?? ucwords(strtolower((string)$row['category']));
+        $name=ucwords(strtolower($article));$name=preg_replace('/\bBtu\b/i','BTU',$name);
+        $slug=trim((string)preg_replace('/[^A-Z0-9]+/','-',strtoupper($article)),'-');
+        $prefix=$airConditioner?'AC':substr((string)preg_replace('/[^A-Z0-9]/','',strtoupper((string)$row['category'])),0,5);
+        $image='/products/classic-set.png';
+        if($row['category']==='WALL CLOCK')$image='/products/wall-clock.png';
+        elseif($row['category']==='HELMET')$image='/products/helmet.png';
+        elseif($airConditioner)$image='/products/air-conditioner.png';
+        elseif($row['category']==='FAN')$image='/products/stand-fan.png';
+        elseif($row['category']==='GAS COOKER')$image='/products/gas-cooker.png';
+        elseif($row['category']==='TV')$image='/products/smart-tv.png';
+        elseif($row['category']==='WATER FILTER')$image='/products/water-filter.png';
+        elseif($row['category']==='MINI FRIDGE')$image='/products/mini-fridge.jpeg';
+        elseif($row['category']==='DOUBLE DOOR FRIDGE')$image='/products/double-door-fridge.jpeg';
+        elseif($row['category']==='PRESSURE COOKER')$image='/products/pressure-cooker.png';
+        elseif($row['category']==='KETTLE')$image='/products/kettle.png';
+        elseif($row['category']==='COOK WARE'){
+            if(str_contains($article,'HOPPER'))$image='/products/hopper-pan.png';elseif(str_contains($article,'FRY PAN'))$image='/products/frypan-range.png';elseif(str_contains($article,'CASSEROLE'))$image='/products/casserole.png';elseif(str_contains($article,'SET'))$image='/products/cookware-set.png';
+        }
+        $billing=round((float)$row['rrp'],2);$delivery=round((float)$row['delivery'],2);$packaging=round((float)$row['packaging'],2);
+        $products[]=['id'=>$index+1,'name'=>$name,'category'=>$category,'price'=>$airConditioner?$billing:round($billing+$delivery+$packaging,2),'billingPrice'=>$billing,'deliveryCost'=>$delivery,'packagingCost'=>$packaging,'freeDelivery'=>!$airConditioner,'deliveryChargeVisible'=>$airConditioner,'image'=>$image,'tag'=>'','stock'=>0,'code'=>$prefix.'-'.$slug.'-'.str_pad((string)($index+1),3,'0',STR_PAD_LEFT),'rating'=>5,'warranty'=>'Ask CAMY','description'=>$airConditioner?'Air conditioner supplied without installation. Delivery is charged separately.':'CAMY quality product available for entrepreneur sales.','specs'=>[(string)($row['remarks'] ?: 'CAMY quality assured')],'published'=>true];
+    }
+    return ['products'=>$products,'tiers'=>$legacy['tiers'] ?? []];
+}
+
 function catalogue_products(array $products): array {
     $ids=[];$codes=[];$clean=[];
     if(count($products)>1000)response(['message'=>'A catalogue can contain up to 1,000 products.'],422);
@@ -17,7 +49,7 @@ function catalogue_products(array $products): array {
         if(array_key_exists('billingPrice',$product)||array_key_exists('deliveryCost',$product)||array_key_exists('packagingCost',$product)){
             $billing=filter_var($product['billingPrice'] ?? null,FILTER_VALIDATE_FLOAT);$delivery=filter_var($product['deliveryCost'] ?? 0,FILTER_VALIDATE_FLOAT);$packaging=filter_var($product['packagingCost'] ?? 0,FILTER_VALIDATE_FLOAT);
             if($billing===false||$delivery===false||$packaging===false||!is_finite($billing)||!is_finite($delivery)||!is_finite($packaging)||$billing<0||$delivery<0||$packaging<0)response(['message'=>'Product billing, delivery and packaging costs must be valid nonnegative amounts.'],422);
-            $product['billingPrice']=round((float)$billing,2);$product['deliveryCost']=round((float)$delivery,2);$product['packagingCost']=round((float)$packaging,2);$product['freeDelivery']=($product['freeDelivery'] ?? true)===true;$price=round($billing+$packaging+($product['freeDelivery']?$delivery:0),2);
+            $product['billingPrice']=round((float)$billing,2);$product['deliveryCost']=round((float)$delivery,2);$product['packagingCost']=round((float)$packaging,2);$product['freeDelivery']=($product['freeDelivery'] ?? true)===true;$product['deliveryChargeVisible']=!$product['freeDelivery'];$price=round($billing+$packaging+($product['freeDelivery']?$delivery:0),2);
         }
         $product['code']=$code;$product['name']=$name;$product['category']=$category;$product['price']=round($price,2);$product['stock']=$stock;$product['published']=($product['published'] ?? true)===true;
         if(isset($product['media'])){
@@ -26,7 +58,7 @@ function catalogue_products(array $products): array {
                 if(!is_array($entry)||!in_array($entry['type']??'', ['image','video'],true))response(['message'=>'Invalid product media.'],422);
                 $src=(string)($entry['src']??'');
                 if(($entry['type']==='video'&&!preg_match('#^/api/product-media/[a-f0-9]{32}\.(mp4|webm)$#',$src))||($entry['type']==='image'&&(!preg_match('#^(?:https://|/[^/]|data:image/(?:jpeg|png|webp);base64,)#',$src)||strlen($src)>2800000)))response(['message'=>'Invalid product media address.'],422);
-                if(str_starts_with($src,'/api/product-media/')&&!is_file(__DIR__.'/../private/product-media/'.basename($src)))response(['message'=>'An uploaded media file is missing. Upload it again.'],422);
+                if(str_starts_with($src,'/api/product-media/')&&!is_file(private_path('product-media/'.basename($src))))response(['message'=>'An uploaded media file is missing. Upload it again.'],422);
             }
         }
         $clean[]=$product;
@@ -80,7 +112,7 @@ function catalogue_credit(array &$state): void {
 }
 function catalogue_route(PDO $pdo,string $path,string $method): void {
     if(preg_match('#^/product-media/([a-f0-9]{32}\.(?:jpg|png|webp|mp4|webm))$#',$path,$match)&&$method==='GET'){
-        $file=__DIR__.'/../private/product-media/'.$match[1];if(!is_file($file))response(['message'=>'Media not found.'],404);
+        $file=private_path('product-media/'.$match[1]);if(!is_file($file))response(['message'=>'Media not found.'],404);
         $size=filesize($file);$start=0;$end=$size-1;
         if(isset($_SERVER['HTTP_RANGE'])){
             if(!preg_match('/^bytes=(\d*)-(\d*)$/',$_SERVER['HTTP_RANGE'],$range)||($range[1]===''&&$range[2]==='')){http_response_code(416);header('Content-Range: bytes */'.$size);exit;}
@@ -98,7 +130,7 @@ function catalogue_route(PDO $pdo,string $path,string $method): void {
         $bytes=base64_decode($match[2],true);if(!$bytes||strlen($bytes)>10*1024*1024)response(['message'=>'File exceeds 10 MB or is invalid.'],422);
         $info=new finfo(FILEINFO_MIME_TYPE);if($info->buffer($bytes)!==$match[1])response(['message'=>'File content does not match its media type.'],422);
         $extension=['image/jpeg'=>'jpg','image/png'=>'png','image/webp'=>'webp','video/mp4'=>'mp4','video/webm'=>'webm'][$match[1]];
-        $directory=__DIR__.'/../private/product-media';if(!is_dir($directory)&&!mkdir($directory,0700,true))throw new RuntimeException('Could not create media storage.');
+        $directory=private_path('product-media');if(!is_dir($directory)&&!mkdir($directory,0700,true))throw new RuntimeException('Could not create media storage.');
         $name=bin2hex(random_bytes(16)).'.'.$extension;if(file_put_contents($directory.'/'.$name,$bytes)===false)throw new RuntimeException('Could not save media.');
         response(['media'=>['type'=>str_starts_with($match[1],'image/')?'image':'video','src'=>'/api/product-media/'.$name,'name'=>substr(basename((string)($data['name']??'Media')),0,190)]]);
     }

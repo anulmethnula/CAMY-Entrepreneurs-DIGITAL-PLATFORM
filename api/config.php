@@ -1,18 +1,47 @@
 <?php
 declare(strict_types=1);
 
-define('DB_HOST',getenv('CAMY_DB_HOST') ?: '127.0.0.1');
-define('DB_PORT',(int)(getenv('CAMY_DB_PORT') ?: 3306));
-define('DB_NAME',getenv('CAMY_DB_NAME') ?: 'camy_new');
-define('DB_USER',getenv('CAMY_DB_USER') ?: 'root');
-define('DB_PASS',getenv('CAMY_DB_PASSWORD') ?: '');
+function load_environment_file(string $file): void
+{
+    if (!is_file($file) || !is_readable($file)) return;
+    foreach (file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
+        $line=trim($line);
+        if ($line==='' || str_starts_with($line,'#') || !str_contains($line,'=')) continue;
+        [$key,$value]=array_map('trim',explode('=',$line,2));
+        if (!preg_match('/^[A-Z][A-Z0-9_]*$/',$key) || getenv($key)!==false) continue;
+        if (strlen($value)>=2 && (($value[0]==='"' && str_ends_with($value,'"')) || ($value[0]==="'" && str_ends_with($value,"'")))) $value=substr($value,1,-1);
+        putenv($key.'='.$value);$_ENV[$key]=$value;
+    }
+}
+
+$defaultEnvironmentFile=dirname((string)($_SERVER['DOCUMENT_ROOT'] ?? __DIR__.'/..')).'/private/camy.env';
+load_environment_file((string)(getenv('CAMY_ENV_FILE') ?: $defaultEnvironmentFile));
+
+define('CAMY_ENV',(string)(getenv('CAMY_ENV') ?: 'development'));
+define('CAMY_PRIVATE_ROOT',rtrim((string)(getenv('CAMY_PRIVATE_PATH') ?: __DIR__.'/../private'),'\\/'));
+define('CAMY_DATA_ROOT',rtrim((string)(getenv('CAMY_DATA_PATH') ?: (CAMY_ENV==='production' ? CAMY_PRIVATE_ROOT.'/catalogue' : __DIR__.'/../database')),'\\/'));
+define('DB_HOST',(string)(getenv('DB_HOST') ?: getenv('CAMY_DB_HOST') ?: '127.0.0.1'));
+define('DB_PORT',(int)(getenv('DB_PORT') ?: getenv('CAMY_DB_PORT') ?: 3306));
+define('DB_NAME',(string)(getenv('DB_NAME') ?: getenv('CAMY_DB_NAME') ?: 'camy_new'));
+define('DB_USER',(string)(getenv('DB_USER') ?: getenv('CAMY_DB_USER') ?: 'root'));
+define('DB_PASS',(string)(getenv('DB_PASS') ?: getenv('CAMY_DB_PASSWORD') ?: ''));
+
+function private_path(string $path=''): string
+{
+    return CAMY_PRIVATE_ROOT.($path===''?'':'/'.ltrim($path,'/\\'));
+}
+
+function data_path(string $path): string
+{
+    return CAMY_DATA_ROOT.'/'.ltrim($path,'/\\');
+}
 
 function database(): PDO
 {
     static $pdo = null;
     if ($pdo instanceof PDO) return $pdo;
     if(!preg_match('/^[a-zA-Z0-9_]+$/',DB_NAME))throw new RuntimeException('Invalid database name.');
-    if(getenv('CAMY_ENV')==='production' && (DB_USER==='root'||DB_PASS===''))throw new RuntimeException('Production requires a dedicated database user and password.');
+    if(CAMY_ENV==='production' && (DB_NAME===''||DB_USER===''||DB_USER==='root'||DB_PASS===''))throw new RuntimeException('Production requires a cPanel database name, dedicated user and password.');
 
     $server = new PDO(
         'mysql:host=' . DB_HOST . ';port=' . DB_PORT . ';charset=utf8mb4',
@@ -20,7 +49,7 @@ function database(): PDO
         DB_PASS,
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
     );
-    $server->exec('CREATE DATABASE IF NOT EXISTS `' . DB_NAME . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+    if(CAMY_ENV!=='production')$server->exec('CREATE DATABASE IF NOT EXISTS `' . DB_NAME . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
     $server->exec('USE `' . DB_NAME . '`');
     $pdo = $server;
     initialise_database($pdo);
@@ -29,9 +58,22 @@ function database(): PDO
 
 function initialise_database(PDO $pdo): void
 {
-    $schema = file_get_contents(__DIR__ . '/../database/schema.sql');
+    $schemaFile=(string)(getenv('CAMY_SCHEMA_PATH') ?: (CAMY_ENV==='production' ? private_path('schema.sql') : __DIR__.'/../database/schema.sql'));
+    $schema = file_get_contents($schemaFile);
     if ($schema === false) throw new RuntimeException('Database schema could not be loaded.');
     $pdo->exec($schema);
+    // Additive migration for hosts with an older private schema copy.
+    $pdo->exec(file_get_contents(__DIR__.'/direct-sales-schema.sql'));
+    // Additive upgrade for hosts whose private schema file predates status history.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS order_status_history (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ order_id VARCHAR(80) NOT NULL,
+ previous_status VARCHAR(40) NULL,
+ new_status VARCHAR(40) NOT NULL,
+ changed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ changed_by INT UNSIGNED NULL,
+ note VARCHAR(500) NULL,
+ INDEX history_order_date (order_id, changed_at, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     // Numeric primary keys begin at 1000. MySQL keeps a higher existing sequence,
     // so this safely updates established databases without renumbering records.
     foreach (['users','staff_access_roles','entrepreneurs','products','audit_logs','entrepreneur_payouts','credit_tiers','registration_requests','login_attempts'] as $table) {
@@ -84,7 +126,7 @@ function initialise_database(PDO $pdo): void
 
     foreach(['stock_supply_requests','shop_orders'] as $table){$column=$pdo->query("SHOW COLUMNS FROM $table LIKE 'status'")->fetch();if(!str_contains($column['Type'],'varchar'))$pdo->exec("ALTER TABLE $table MODIFY status VARCHAR(40) NOT NULL DEFAULT 'Pending'");}
     if(!$pdo->query("SHOW COLUMNS FROM shop_orders LIKE 'delivered_at'")->fetch())$pdo->exec('ALTER TABLE shop_orders ADD COLUMN delivered_at DATETIME NULL AFTER status');
-    $pdo->exec("UPDATE shop_orders SET delivered_at=created_at WHERE status='Delivered' AND delivered_at IS NULL");
+    // Missing historical delivery dates remain unknown; never substitute the order creation date.
     if(!$pdo->query("SHOW COLUMNS FROM entrepreneur_payouts LIKE 'payout_due_at'")->fetch())$pdo->exec('ALTER TABLE entrepreneur_payouts ADD COLUMN payout_due_at DATETIME NULL AFTER collected_at');
     $payoutDueIndex=$pdo->prepare("SHOW INDEX FROM entrepreneur_payouts WHERE Key_name=?");$payoutDueIndex->execute(['payout_due_status']);
     if(!$payoutDueIndex->fetch())$pdo->exec('ALTER TABLE entrepreneur_payouts ADD INDEX payout_due_status (payout_status,payout_due_at)');
@@ -106,9 +148,10 @@ function initialise_database(PDO $pdo): void
     }
     $count = (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
     if ($count === 0) {
-        $password=getenv('CAMY_BOOTSTRAP_PASSWORD') ?: 'Camy!'.bin2hex(random_bytes(12)).'7';
+        $password=getenv('CAMY_BOOTSTRAP_PASSWORD') ?: (CAMY_ENV==='production' ? '' : 'Camy!'.bin2hex(random_bytes(12)).'7');
+        if(CAMY_ENV==='production' && $password==='')throw new RuntimeException('Set CAMY_BOOTSTRAP_PASSWORD before the first production request.');
         if(strlen($password)<12)throw new RuntimeException('The bootstrap password must have at least 12 characters.');
-        $directory=__DIR__.'/../private';if(!is_dir($directory))mkdir($directory,0700,true);
+        $directory=private_path();if(!is_dir($directory))mkdir($directory,0700,true);
         if(!getenv('CAMY_BOOTSTRAP_PASSWORD') && file_put_contents($directory.'/bootstrap-credentials.txt',"Email: admin@camy.lk\nTemporary password: $password\nChange this password at first sign-in.\n")===false)throw new RuntimeException('Could not save bootstrap credentials.');
         $insert=$pdo->prepare("INSERT INTO users(full_name,email,password_hash,role,status,must_change_password) VALUES('CAMY Administrator','admin@camy.lk',?,'admin','active',1)");
         $insert->execute([password_hash($password,PASSWORD_DEFAULT)]);

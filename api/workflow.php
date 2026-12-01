@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 
+function workflow_product_price(array $product): float { if(!array_key_exists('billingPrice',$product))return round((float)($product['price'] ?? 0),2);return round((float)$product['billingPrice']+(float)($product['packagingCost'] ?? 0)+(($product['freeDelivery'] ?? true)?(float)($product['deliveryCost'] ?? 0):0),2); }
+function workflow_delivery_cost(array $product): float { return ($product['freeDelivery'] ?? true)===false?round((float)($product['deliveryCost'] ?? 0),2):0; }
+
 function workflow_owner(array $user, string $member): void {
     if(!in_array($user['role'],['admin','manager'],true)&&($user['role']!=='entrepreneur'||(string)$user['member_id']!==$member))response(['message'=>'You cannot review another shop order.'],403);
 }
@@ -8,7 +11,7 @@ function workflow_transition(string $old,string $next,bool $supply): void {
     if($supply){
         $allowed=['Pending'=>['Approved','Rejected'],'Approved'=>['Dispatched','Rejected'],'Dispatched'=>[],'Rejected'=>[]];
     }else{
-        $allowed=['Pending'=>['Processing','Awaiting payment','Rejected','Cancelled'],'Awaiting payment'=>['Rejected','Cancelled'],'Payment review'=>['Processing','Awaiting payment','Cancelled'],'Processing'=>['Dispatched','Rejected','Cancelled'],'Dispatched'=>['Delivered','Returned','Cancelled'],'Delivered'=>['Returned'],'Cancelled'=>['Processing']];
+        $allowed=['Pending'=>['Processing','Awaiting payment','Rejected','Cancelled'],'Awaiting payment'=>['Rejected','Cancelled'],'Payment review'=>['Processing','Awaiting payment','Cancelled'],'Processing'=>['Dispatched','Rejected','Cancelled'],'Dispatched'=>['Delivered','Returned','Cancelled'],'Delivered'=>['Returned','Exchange pending'],'Exchange pending'=>['Exchange completed','Returned'],'Exchange completed'=>[],'Cancelled'=>['Processing']];
     }
     if(!in_array($next,$allowed[$old] ?? [],true))response(['message'=>'This action is not available at the current stage.'],409);
 }
@@ -28,7 +31,7 @@ function workflow_customer_details(array $data): array {
     return $clean;
 }
 function workflow_next_order_id(array $state): string {
-    $highest=999;
+    $highest=max(999,(int)($state['orderSequence'] ?? 999));
     foreach(($state['orders'] ?? []) as $order){
         if(preg_match('/^CMY-(\d+)$/',(string)($order['id'] ?? ''),$match))$highest=max($highest,(int)$match[1]);
     }
@@ -44,38 +47,49 @@ function workflow_reserve(array &$state,array $items,?string $shop): void {
 function workflow_release(array &$state,array $items,?string $shop): void {
     foreach($items as $item){$id=(string)($item['productId'] ?? $item['id']);if($shop===null){foreach($state['products'] as &$slot)if((string)$slot['id']===$id){$slot['stock']+=$item['qty'];break;}unset($slot);}else{foreach($state['inventory'] as &$slot)if((string)$slot['entrepreneurId']===$shop&&(string)$slot['productId']===$id){$slot['qty']+=$item['qty'];break;}unset($slot);}}
 }
-function workflow_receipt(array $data,string $id): string {
+function workflow_receipt(array $data,string $id,bool $payoutProof=false): string {
     $raw=(string)($data['receipt'] ?? '');$ref=trim((string)($data['reference'] ?? ''));
-    if(!$ref||strlen($ref)>120||strlen($raw)>7500000||!preg_match('#^data:(image/(?:png|jpeg|webp)|application/pdf);base64,(.+)$#s',$raw,$parts))response(['message'=>'Enter a reference and upload a JPG, PNG, WebP or PDF receipt up to 5 MB.'],422);
-    $bytes=base64_decode($parts[2],true);if(!$bytes||strlen($bytes)>5*1024*1024)response(['message'=>'Invalid receipt or file exceeds 5 MB.'],422);
-    if((str_starts_with($parts[1],'image/')&&((getimagesizefromstring($bytes)['mime'] ?? '')!==$parts[1]))||($parts[1]==='application/pdf'&&!str_starts_with($bytes,'%PDF-')))response(['message'=>'Receipt content does not match the file type.'],422);
-    $dir=__DIR__.'/../private/receipts';if(!is_dir($dir)&&!mkdir($dir,0700,true))throw new RuntimeException('Could not create receipt storage.');
+    if(!$ref||strlen($ref)>120||(!$payoutProof&&strlen($raw)>7500000)||!preg_match('#^data:(image/(?:png|jpeg|webp)|application/pdf);base64,(.+)$#s',$raw,$parts))response(['message'=>$payoutProof?'Enter a reference and upload a JPG, PNG, WebP or PDF receipt.':'Enter a reference and upload a JPG, PNG, WebP or PDF receipt up to 5 MB.'],422);
+    $bytes=base64_decode($parts[2],true);if(!$bytes||(!$payoutProof&&strlen($bytes)>5*1024*1024))response(['message'=>$payoutProof?'The receipt file could not be read.':'Invalid receipt or file exceeds 5 MB.'],422);
+    if((str_starts_with($parts[1],'image/')&&((@getimagesizefromstring($bytes)['mime'] ?? '')!==$parts[1]))||($parts[1]==='application/pdf'&&!str_starts_with($bytes,'%PDF-')))response(['message'=>'Receipt content does not match the file type.'],422);
+    $dir=private_path('receipts');if(!is_dir($dir)&&!mkdir($dir,0700,true))throw new RuntimeException('Could not create receipt storage.');
     $file=$id.'-'.bin2hex(random_bytes(8)).'.'.['image/png'=>'png','image/jpeg'=>'jpg','image/webp'=>'webp','application/pdf'=>'pdf'][$parts[1]];
     if(file_put_contents($dir.'/'.$file,$bytes)===false)throw new RuntimeException('Could not save receipt.');return $file;
 }
 function workflow_invoice_document(string $raw,string $id): string {
     if(!preg_match('#^data:(image/(?:png|jpeg|webp)|application/pdf);base64,(.+)$#s',$raw,$parts))response(['message'=>'Upload a JPG, PNG, WebP or PDF invoice.'],422);
     $bytes=base64_decode($parts[2],true);if($bytes===false||$bytes==='')response(['message'=>'The invoice file could not be read.'],422);
-    if((str_starts_with($parts[1],'image/')&&((getimagesizefromstring($bytes)['mime'] ?? '')!==$parts[1]))||($parts[1]==='application/pdf'&&!str_starts_with($bytes,'%PDF-')))response(['message'=>'Invoice content does not match the selected file type.'],422);
-    $dir=__DIR__.'/../private/receipts';if(!is_dir($dir)&&!mkdir($dir,0700,true))throw new RuntimeException('Could not create invoice storage.');
+    if((str_starts_with($parts[1],'image/')&&((@getimagesizefromstring($bytes)['mime'] ?? '')!==$parts[1]))||($parts[1]==='application/pdf'&&!str_starts_with($bytes,'%PDF-')))response(['message'=>'Invoice content does not match the selected file type.'],422);
+    $dir=private_path('receipts');if(!is_dir($dir)&&!mkdir($dir,0700,true))throw new RuntimeException('Could not create invoice storage.');
     $file=$id.'-'.bin2hex(random_bytes(8)).'.'.['image/png'=>'png','image/jpeg'=>'jpg','image/webp'=>'webp','application/pdf'=>'pdf'][$parts[1]];
-    if(file_put_contents($dir.'/'.$file,$bytes)===false)throw new RuntimeException('Could not save the invoice file.');return $file;
+    if(file_put_contents($dir.'/'.$file,$bytes,LOCK_EX)!==strlen($bytes)){@unlink($dir.'/'.$file);throw new RuntimeException('Could not save the complete invoice file.');}return $file;
 }
 function workflow_route(PDO $pdo,string $path,string $method): void {
     if($path==='/admin/manual-order'&&$method==='POST'){
         $admin=require_admin($pdo);$data=input();
-        $member=trim((string)($data['entrepreneurId']??''));$requested=workflow_items($data['items']??[]);
-        $name=trim((string)($data['customer']??''));$phone=preg_replace('/[\s-]/','',(string)($data['phone']??''));$district=trim((string)($data['district']??''));$address=trim((string)($data['address']??''));$notes=trim((string)($data['notes']??''));
-        if(!$member||!$requested||!$name||strlen($name)>150||!preg_match('/^(?:\+94|0)7\d{8}$/',$phone)||!$district||strlen($district)>80||!$address||strlen($address)>500||strlen($notes)>1000)response(['message'=>'Choose an entrepreneur and at least one product, then enter valid client delivery details.'],422);
+        $member=trim((string)($data['entrepreneurId']??''));
+        $rawItems=$data['items']??[];
+        // Accept the retired single-product form during staggered frontend/API deployments.
+        if(!$rawItems&&!empty($data['productId']))$rawItems=[['productId'=>$data['productId'],'qty'=>$data['qty']??1,'sellPrice'=>$data['sellPrice']??($data['unitPrice']??null)]];
+        $requested=workflow_items($rawItems);
+        $name=trim((string)($data['customer']??($data['name']??'')));$phone=preg_replace('/[\s()-]/','',trim((string)($data['phone']??'')));$phone2=preg_replace('/[\s()-]/','',trim((string)($data['phone2']??'')));$district=trim((string)($data['district']??''));$address=trim((string)($data['address']??''));$notes=trim((string)($data['notes']??''));
+        if(!$member)response(['message'=>'Choose the entrepreneur who made this sale.'],422);
+        if(!$requested)response(['message'=>'Add at least one product to this order.'],422);
+        if(!$name||strlen($name)>150)response(['message'=>'Enter a valid customer name.'],422);
+        if(!preg_match('/^(?:0\d{9}|\+94\d{9})$/',$phone))response(['message'=>'Enter a valid Sri Lankan phone number, such as 071 234 5678.'],422);
+        if($phone2!==''&&!preg_match('/^(?:0\d{9}|\+94\d{9})$/',$phone2))response(['message'=>'Enter a valid alternative Sri Lankan phone number, or leave it empty.'],422);
+        if(!$district||strlen($district)>80)response(['message'=>'Enter a valid delivery district.'],422);
+        if(!$address||strlen($address)>500)response(['message'=>'Enter a complete delivery address (up to 500 characters).'],422);
+        if(strlen($notes)>1000)response(['message'=>'Keep internal notes within 1,000 characters.'],422);
         $pdo->beginTransaction();$state=market_state($pdo,true);$entrepreneur=null;
         foreach($state['entrepreneurs'] as $candidate)if((string)$candidate['id']===$member&&($candidate['active']??true)&&($candidate['stage']??'')!=='Departed'){$entrepreneur=$candidate;break;}
         if(!$entrepreneur){$pdo->rollBack();response(['message'=>'Choose an active CAMY entrepreneur.'],422);}
         $selected=[];$clientTotal=0;$camyCost=0;$count=0;
-        foreach($requested as $entry){$product=null;foreach($state['products'] as $candidate)if((string)$candidate['id']===(string)($entry['productId']??'')){$product=$candidate;break;}$qty=(int)$entry['qty'];$sell=filter_var($entry['sellPrice']??null,FILTER_VALIDATE_FLOAT);if(!$product||($product['published']??true)!==true||$qty>(int)$product['stock']){$pdo->rollBack();response(['message'=>'A selected product is hidden or does not have enough warehouse stock.'],409);}$base=round((float)$product['price'],2);$delivery=($product['freeDelivery']??true)===false?round((float)($product['deliveryCost']??0),2):0;if($sell===false||!is_finite($sell)||$sell<$base||$sell>100000000){$pdo->rollBack();response(['message'=>'Every client selling price must be at least its CAMY product price.'],422);}$sell=round((float)$sell,2);$selected[]=['id'=>$product['id'],'productId'=>$product['id'],'name'=>$product['name'],'qty'=>$qty,'price'=>$sell,'camyPrice'=>$base,'deliveryCost'=>$delivery,'image'=>$product['image']??'','category'=>$product['category']??'Other'];$clientTotal+=($sell+$delivery)*$qty;$camyCost+=($base+$delivery)*$qty;$count+=$qty;}
+        foreach($requested as $entry){$product=null;foreach($state['products'] as $candidate)if((string)$candidate['id']===(string)($entry['productId']??'')){$product=$candidate;break;}$qty=(int)$entry['qty'];$sell=filter_var($entry['sellPrice']??null,FILTER_VALIDATE_FLOAT);if(!$product||($product['published']??true)!==true||$qty>(int)$product['stock']){$pdo->rollBack();response(['message'=>'A selected product is hidden or does not have enough warehouse stock.'],409);}$base=workflow_product_price($product);$delivery=workflow_delivery_cost($product);if($sell===false||!is_finite($sell)||$sell<$base||$sell>100000000){$pdo->rollBack();response(['message'=>'Every client selling price must be at least its CAMY product price.'],422);}$sell=round((float)$sell,2);$selected[]=['id'=>$product['id'],'productId'=>$product['id'],'name'=>$product['name'],'qty'=>$qty,'price'=>$sell,'camyPrice'=>$base,'deliveryCost'=>$delivery,'image'=>$product['image']??'','category'=>$product['category']??'Other'];$clientTotal+=($sell+$delivery)*$qty;$camyCost+=($base+$delivery)*$qty;$count+=$qty;}
         $clientTotal=round($clientTotal,2);$camyCost=round($camyCost,2);$margin=round($clientTotal-$camyCost,2);
         workflow_reserve($state,$selected,null);$groupId='DROP-'.bin2hex(random_bytes(5));$id=workflow_next_order_id($state);$token=bin2hex(random_bytes(24));
         $pdo->prepare('INSERT INTO customer_order_groups(id,customer_name,customer_phone,district,delivery_address) VALUES(?,?,?,?,?)')->execute([$groupId,$name,$phone,$district,$address]);
-        $order=['id'=>$id,'groupId'=>$groupId,'customer'=>$name,'phone'=>$phone,'district'=>$district,'address'=>$address.', '.$district,'notes'=>$notes,'product'=>count($selected)===1?$selected[0]['name']:count($selected).' CAMY products','items'=>$selected,'qty'=>$count,'amount'=>$clientTotal,'camyCost'=>$camyCost,'entrepreneurMargin'=>$margin,'clientPaymentMethod'=>'cod','clientPaymentStatus'=>'Collect on delivery','payoutAmount'=>$margin,'payoutStatus'=>$margin>0?'pending_delivery':'not_required','date'=>date('Y-m-d'),'createdAt'=>date(DATE_ATOM),'updatedAt'=>date(DATE_ATOM),'status'=>'Processing','trackingToken'=>$token,'reserved'=>true,'entrepreneur'=>$entrepreneur['name'],'entrepreneurId'=>$member,'source'=>'shop','orderMode'=>'dropship','createdBy'=>'CAMY Admin','createdByUserId'=>$admin['id']];
+        $order=['id'=>$id,'groupId'=>$groupId,'customer'=>$name,'phone'=>$phone,'phone2'=>$phone2,'district'=>$district,'address'=>$address.', '.$district,'notes'=>$notes,'product'=>count($selected)===1?$selected[0]['name']:count($selected).' CAMY products','items'=>$selected,'qty'=>$count,'amount'=>$clientTotal,'camyCost'=>$camyCost,'entrepreneurMargin'=>$margin,'clientPaymentMethod'=>'cod','clientPaymentStatus'=>'Collect on delivery','payoutAmount'=>$margin,'payoutStatus'=>$margin>0?'pending_delivery':'not_required','date'=>date('Y-m-d'),'createdAt'=>date(DATE_ATOM),'updatedAt'=>date(DATE_ATOM),'status'=>'Processing','trackingToken'=>$token,'reserved'=>true,'entrepreneur'=>$entrepreneur['name'],'entrepreneurId'=>$member,'source'=>'shop','orderMode'=>'dropship','createdBy'=>'CAMY Admin','createdByUserId'=>$admin['id']];
         $state['orders'][]=$order;
         $pdo->prepare("INSERT INTO shop_orders(id,group_id,entrepreneur_member_id,total,status) VALUES(?,?,?,?, 'Processing')")->execute([$id,$groupId,$member,$clientTotal]);
         $pdo->prepare("INSERT INTO entrepreneur_payouts(order_id,entrepreneur_member_id,client_payment_method,client_total,camy_cost,payout_amount) VALUES(?,?,?,?,?,?)")->execute([$id,$member,'cod',$clientTotal,$camyCost,$margin]);
@@ -88,8 +102,8 @@ function workflow_route(PDO $pdo,string $path,string $method): void {
         $data=input();
         if(!is_array($data['customer']??null))response(['message'=>'Enter the client delivery details.'],422);
         $customer=$data['customer'];
-        $name=trim((string)($customer['name']??''));$phone=trim((string)($customer['phone']??''));$cleanPhone=preg_replace('/[\s()-]/','',$phone);$district=trim((string)($customer['district']??''));$address=trim((string)($customer['address']??''));$notes=trim((string)($customer['notes']??''));
-        if(!$name||strlen($name)>150||!preg_match('/^(?:0\d{9}|\+94\d{9})$/',$cleanPhone)||!$district||strlen($district)>80||!$address||strlen($address)>500||strlen($notes)>1000)response(['message'=>'Enter the client name, a valid Sri Lankan phone number, district and delivery address.'],422);
+        $name=trim((string)($customer['name']??''));$phone=trim((string)($customer['phone']??''));$phone2=trim((string)($customer['phone2']??''));$cleanPhone=preg_replace('/[\s()-]/','',$phone);$cleanPhone2=preg_replace('/[\s()-]/','',$phone2);$district=trim((string)($customer['district']??''));$address=trim((string)($customer['address']??''));$notes=trim((string)($customer['notes']??''));
+        if(!$name||strlen($name)>150||!preg_match('/^(?:0\d{9}|\+94\d{9})$/',$cleanPhone)||!preg_match('/^(?:0\d{9}|\+94\d{9})$/',$cleanPhone2)||!$district||strlen($district)>80||!$address||strlen($address)>500||strlen($notes)>1000)response(['message'=>'Enter the client name, two valid Sri Lankan phone numbers, district and delivery address.'],422);
         $paymentMethod=strtolower(trim((string)($data['paymentMethod'] ?? 'cod')));
         if($paymentMethod!=='cod')response(['message'=>'CAMY client orders are Cash on Delivery only. No client bank receipt is accepted.'],422);
         $items=workflow_items($data['items']??[]);
@@ -102,7 +116,7 @@ function workflow_route(PDO $pdo,string $path,string $method): void {
             $qty=(int)($item['qty']??0);$sell=filter_var($item['sellPrice']??null,FILTER_VALIDATE_FLOAT);
             if(!$product||($product['published'] ?? true)!==true||$qty<1||$qty>(int)$product['stock']){$pdo->rollBack();response(['message'=>'A selected CAMY product is hidden or unavailable in the requested quantity.'],409);}
             if($sell===false||!is_finite($sell)||$sell<(float)$product['price']||$sell>100000000){$pdo->rollBack();response(['message'=>'Your client price can be any amount at or above the CAMY product price.'],422);}
-            $sell=round((float)$sell,2);$base=round((float)$product['price'],2);$delivery=($product['freeDelivery']??true)===false?round((float)($product['deliveryCost']??0),2):0;
+            $sell=round((float)$sell,2);$base=workflow_product_price($product);$delivery=workflow_delivery_cost($product);
             $selected[]=['id'=>$product['id'],'productId'=>$product['id'],'name'=>$product['name'],'qty'=>$qty,'price'=>$sell,'camyPrice'=>$base,'deliveryCost'=>$delivery,'image'=>$product['image']??'','category'=>$product['category']??'Other'];
             $clientTotal+=($sell+$delivery)*$qty;$camyCost+=($base+$delivery)*$qty;$count+=$qty;
         }
@@ -112,7 +126,7 @@ function workflow_route(PDO $pdo,string $path,string $method): void {
         $pdo->prepare('INSERT INTO customer_order_groups(id,customer_name,customer_phone,district,delivery_address) VALUES(?,?,?,?,?)')->execute([$groupId,$name,$phone,$district,$address]);
         $entrepreneurName=(string)$user['full_name'];
         $order=[
-            'id'=>$id,'groupId'=>$groupId,'customer'=>$name,'phone'=>$phone,'district'=>$district,'deliveryAddress'=>$address,'address'=>trim($address.($address!==''?', ':'').$district),'notes'=>$notes,
+            'id'=>$id,'groupId'=>$groupId,'customer'=>$name,'phone'=>$phone,'phone2'=>$phone2,'district'=>$district,'deliveryAddress'=>$address,'address'=>trim($address.($address!==''?', ':'').$district),'notes'=>$notes,
             'product'=>count($selected)===1?$selected[0]['name']:count($selected).' CAMY products','items'=>$selected,'qty'=>$count,
             'amount'=>$clientTotal,'camyCost'=>$camyCost,'entrepreneurMargin'=>$margin,
             'clientPaymentMethod'=>'cod','clientPaymentStatus'=>'Collect on delivery',
@@ -132,13 +146,13 @@ function workflow_route(PDO $pdo,string $path,string $method): void {
         $admin=in_array($user['role'],['admin','manager'],true);
         if(!$admin&&($user['role']!=='entrepreneur'||!$user['member_id']))response(['message'=>'Administrator or entrepreneur access is required.'],403);
         $data=input();$orderId=(string)$clientDetailsMatch[1];
-        $name=trim((string)($data['name']??''));$phone=trim((string)($data['phone']??''));$cleanPhone=preg_replace('/[\s()-]/','',$phone);$district=trim((string)($data['district']??''));$address=trim((string)($data['address']??''));$notes=trim((string)($data['notes']??''));
-        if(!$name||strlen($name)>150||!preg_match('/^(?:0\d{9}|\+94\d{9})$/',$cleanPhone)||!$district||strlen($district)>80||!$address||strlen($address)>500||strlen($notes)>1000)response(['message'=>'Enter the client name, a valid Sri Lankan phone number, district and delivery address.'],422);
+        $name=trim((string)($data['name']??''));$phone=trim((string)($data['phone']??''));$phone2=trim((string)($data['phone2']??''));$cleanPhone=preg_replace('/[\s()-]/','',$phone);$cleanPhone2=preg_replace('/[\s()-]/','',$phone2);$district=trim((string)($data['district']??''));$address=trim((string)($data['address']??''));$notes=trim((string)($data['notes']??''));
+        if(!$name||strlen($name)>150||!preg_match('/^(?:0\d{9}|\+94\d{9})$/',$cleanPhone)||!preg_match('/^(?:0\d{9}|\+94\d{9})$/',$cleanPhone2)||!$district||strlen($district)>80||!$address||strlen($address)>500||strlen($notes)>1000)response(['message'=>'Enter the client name, two valid Sri Lankan phone numbers, district and delivery address.'],422);
         $pdo->beginTransaction();$state=market_state($pdo,true);$index=null;foreach($state['orders'] as $key=>$candidate)if((string)$candidate['id']===$orderId){$index=$key;break;}
         if($index===null){$pdo->rollBack();response(['message'=>'Order not found.'],404);}$order=$state['orders'][$index];
         if(($order['orderMode']??'')!=='dropship'||(!$admin&&(string)$order['entrepreneurId']!==(string)$user['member_id'])){$pdo->rollBack();response(['message'=>'You cannot edit this order.'],403);}
         if(!in_array(($order['status']??''),['Pending','Awaiting payment','Payment review','Approved','Processing'],true)){$pdo->rollBack();response(['message'=>'Client details can only be edited before CAMY dispatches the order.'],409);}
-        $state['orders'][$index]=array_merge($order,['customer'=>$name,'phone'=>$phone,'district'=>$district,'deliveryAddress'=>$address,'address'=>trim($address.($address!==''?', ':'').$district),'notes'=>$notes,'updatedAt'=>date(DATE_ATOM)]);
+        $state['orders'][$index]=array_merge($order,['customer'=>$name,'phone'=>$phone,'phone2'=>$phone2,'district'=>$district,'deliveryAddress'=>$address,'address'=>trim($address.($address!==''?', ':'').$district),'notes'=>$notes,'updatedAt'=>date(DATE_ATOM)]);
         $pdo->prepare('UPDATE customer_order_groups SET customer_name=?,customer_phone=?,district=?,delivery_address=? WHERE id=?')->execute([$name,$phone,$district,$address,$order['groupId']]);
         market_save($pdo,$state);$pdo->commit();$saved=$state['orders'][$index];unset($saved['trackingToken'],$saved['receiptPath']);response(['order'=>$saved,'message'=>'Client details updated before dispatch.']);
     }
@@ -147,8 +161,39 @@ function workflow_route(PDO $pdo,string $path,string $method): void {
         $query=$pdo->prepare('SELECT entrepreneur_member_id,payout_receipt_path FROM entrepreneur_payouts WHERE order_id=?');$query->execute([$payoutReceipt[1]]);$payout=$query->fetch();
         if(!$payout)response(['message'=>'Payout record not found.'],404);
         if(!in_array($user['role'],['admin','manager'],true)&&($user['role']!=='entrepreneur'||(string)$user['member_id']!==(string)$payout['entrepreneur_member_id']))response(['message'=>'You cannot view this payout receipt.'],403);
-        $file=__DIR__.'/../private/receipts/'.basename((string)$payout['payout_receipt_path']);if(!is_file($file))response(['message'=>'Payout receipt not found.'],404);
+        $file=private_path('receipts/'.basename((string)$payout['payout_receipt_path']));if(!is_file($file))response(['message'=>'Payout receipt not found.'],404);
         header('Content-Type: '.(mime_content_type($file) ?: 'application/octet-stream'));header('Content-Disposition: inline; filename="'.basename($file).'"');header('Content-Length: '.filesize($file));readfile($file);exit;
+    }
+    if($path==='/marketplace/payouts/batch'&&$method==='POST'){
+        $admin=require_admin($pdo);$data=input();$orderIds=array_values(array_unique(array_map('strval',is_array($data['orderIds'] ?? null)?$data['orderIds']:[])));
+        if(count($orderIds)<2||count($orderIds)>100)response(['message'=>'Choose between 2 and 100 ready commissions for one entrepreneur.'],422);
+        $reference=trim((string)($data['reference'] ?? ''));
+        if($reference===''||strlen($reference)>120)response(['message'=>'Enter a transfer reference of up to 120 characters.'],422);
+        error_log('[CAMY batch payout] request started orders='.implode(',',$orderIds).' admin='.(string)$admin['id']);
+        $pdo->beginTransaction();$state=market_state($pdo,true);$indexes=[];$memberId=null;$total=0.0;
+        foreach($orderIds as $orderId){
+            $index=null;foreach($state['orders'] as $key=>$candidate)if((string)$candidate['id']===$orderId){$index=$key;break;}
+            if($index===null){$pdo->rollBack();response(['message'=>'Order '.$orderId.' was not found.'],404);}
+            $order=$state['orders'][$index];
+            if(($order['orderMode'] ?? '')!=='dropship'||!in_array($order['status'],['Delivered','Exchange completed'],true)){$pdo->rollBack();response(['message'=>'Order '.$orderId.' is not ready for commission payment.'],409);}
+            if($memberId===null)$memberId=(string)$order['entrepreneurId'];
+            if((string)$order['entrepreneurId']!==$memberId){$pdo->rollBack();response(['message'=>'A combined payment can include only one entrepreneur.'],422);}
+            $query=$pdo->prepare('SELECT * FROM entrepreneur_payouts WHERE order_id=? FOR UPDATE');$query->execute([$orderId]);$payout=$query->fetch();
+            if(!$payout||$payout['payout_status']!=='pending_transfer'||(float)$payout['payout_amount']<=0){$pdo->rollBack();response(['message'=>'Order '.$orderId.' is no longer ready for payment. Refresh the list and try again.'],409);}
+            $indexes[$orderId]=$index;$total+=round((float)$payout['payout_amount'],2);
+        }
+        $firstOrderId=$orderIds[0];$proof=null;
+        try{
+            if(!empty($data['receiptUpload'])){$proof=payout_upload_receipt((string)$data['receiptUpload'],$firstOrderId,payout_upload_admin($pdo));$receipt=$proof['receipt'];}
+            else{$receipt=workflow_receipt(['receipt'=>(string)($data['receipt'] ?? ''),'reference'=>$reference],$firstOrderId.'-batch-payout',true);}
+            $paidAt=date(DATE_ATOM);$update=$pdo->prepare("UPDATE entrepreneur_payouts SET collection_status='collected',payout_status='paid',payout_reference=?,payout_receipt_path=?,collected_at=COALESCE(collected_at,NOW()),paid_at=NOW(),recorded_by=? WHERE order_id=?");
+            foreach($orderIds as $orderId){$update->execute([$reference,$receipt,$admin['id'],$orderId]);$index=$indexes[$orderId];$state['orders'][$index]['payoutStatus']='paid';$state['orders'][$index]['payoutAmount']=(float)$state['orders'][$index]['entrepreneurMargin'];$state['orders'][$index]['payoutReference']=$reference;$state['orders'][$index]['payoutReceipt']='/api/marketplace/orders/'.$orderId.'/payout-receipt';$state['orders'][$index]['payoutPaidAt']=$paidAt;$state['orders'][$index]['updatedAt']=$paidAt;}
+            market_save($pdo,$state);$pdo->commit();
+        }catch(PayoutUploadFailure $failure){if($pdo->inTransaction())$pdo->rollBack();response(['message'=>$failure->getMessage()],$failure->httpStatus);
+        }catch(Throwable $failure){if($pdo->inTransaction())$pdo->rollBack();payout_upload_close($proof['handle'] ?? null);if(!$proof&&!empty($receipt))@unlink(private_path('receipts/'.basename($receipt)));error_log('[CAMY batch payout] save failed admin='.$admin['id'].' reason='.$failure->getMessage());response(['message'=>'The combined payout could not be recorded. No commission records were changed. Please try again.'],500);}
+        payout_upload_close($proof['handle'] ?? null);if($proof)@unlink(private_path('payout-uploads/'.$proof['token'].'.json'));
+        error_log('[CAMY batch payout] transfer recorded orders='.implode(',',$orderIds).' amount='.(string)$total.' admin='.(string)$admin['id']);
+        response(['orders'=>array_values(array_map(fn($id)=>$state['orders'][$indexes[$id]],$orderIds)),'total'=>$total,'message'=>'Combined payout recorded successfully.']);
     }
     if(preg_match('#^/marketplace/orders/([^/]+)/payout$#',$path,$payoutMatch)&&$method==='POST'){
         $admin=require_admin($pdo);$data=input();$orderId=(string)$payoutMatch[1];
@@ -158,7 +203,7 @@ function workflow_route(PDO $pdo,string $path,string $method): void {
         if($index===null){$pdo->rollBack();response(['message'=>'Order not found.'],404);}
         $order=$state['orders'][$index];
         if(($order['orderMode'] ?? '')!=='dropship'){$pdo->rollBack();response(['message'=>'This payout action is only for CAMY dropship orders.'],409);}
-        if($order['status']!=='Delivered'){$pdo->rollBack();response(['message'=>'Entrepreneur earnings can be transferred only after a successful delivery.'],409);}
+        if(!in_array($order['status'],['Delivered','Exchange completed'],true)){$pdo->rollBack();response(['message'=>'Entrepreneur earnings can be transferred only after a successful delivery or completed exchange.'],409);}
         $row=$pdo->prepare('SELECT * FROM entrepreneur_payouts WHERE order_id=? FOR UPDATE');$row->execute([$orderId]);$payout=$row->fetch();
         if(!$payout){$pdo->rollBack();response(['message'=>'Payout ledger record not found.'],404);}
         if($payout['payout_status']==='paid'){$pdo->rollBack();response(['message'=>'This entrepreneur payout is already recorded as paid.'],409);}
@@ -174,12 +219,30 @@ function workflow_route(PDO $pdo,string $path,string $method): void {
 
         // Bank details improve payout accuracy, but are not a hard blocker.
         // The transfer reference and uploaded proof remain the payout audit record.
-        $reference=trim((string)($data['reference'] ?? ''));$receipt=workflow_receipt(['receipt'=>(string)($data['receipt'] ?? ''),'reference'=>$reference],$orderId.'-payout');
+        $reference=trim((string)($data['reference'] ?? ''));$proof=null;
+        if($reference===''||strlen($reference)>120){$pdo->rollBack();response(['message'=>'Enter a transfer reference of up to 120 characters.'],422);}
+        if(!empty($data['receiptUpload'])){
+            try{$proof=payout_upload_receipt((string)$data['receiptUpload'],$orderId,payout_upload_admin($pdo));$receipt=$proof['receipt'];}
+            catch(PayoutUploadFailure $failure){$pdo->rollBack();response(['message'=>$failure->getMessage()],$failure->httpStatus);}
+        }else{
+            try{$receipt=workflow_receipt(['receipt'=>(string)($data['receipt'] ?? ''),'reference'=>$reference],$orderId.'-payout',true);}
+            catch(RuntimeException $failure){if($pdo->inTransaction())$pdo->rollBack();error_log('[CAMY payout] storage failed order='.$orderId.' reason='.$failure->getMessage());throw $failure;}
+        }
+        try {
         $pdo->prepare("UPDATE entrepreneur_payouts SET collection_status='collected',payout_status='paid',payout_reference=?,payout_receipt_path=?,collected_at=COALESCE(collected_at,NOW()),paid_at=NOW(),recorded_by=? WHERE order_id=?")->execute([$reference,$receipt,$admin['id'],$orderId]);
         $state['orders'][$index]['payoutStatus']='paid';$state['orders'][$index]['payoutAmount']=$amount;$state['orders'][$index]['payoutReference']=$reference;$state['orders'][$index]['payoutReceipt']='/api/marketplace/orders/'.$orderId.'/payout-receipt';$state['orders'][$index]['payoutPaidAt']=date(DATE_ATOM);$state['orders'][$index]['payoutBankDetails']=$bank;$state['orders'][$index]['updatedAt']=date(DATE_ATOM);
         market_save($pdo,$state);$pdo->commit();
+        } catch(Throwable $failure) {
+            if($pdo->inTransaction())$pdo->rollBack();
+            payout_upload_close($proof['handle'] ?? null);
+            if(!$proof)@unlink(private_path('receipts/'.basename($receipt)));
+            error_log('[CAMY payout] payment save failed order='.$orderId.' admin='.$admin['id'].' exception='.get_class($failure).' code='.$failure->getCode().' reason='.$failure->getMessage());
+            response(['message'=>'The receipt was uploaded, but the payout could not be recorded. Please try again. A retry will not create a duplicate payout.'],500);
+        }
+        payout_upload_close($proof['handle'] ?? null);
+        if($proof)@unlink(private_path('payout-uploads/'.$proof['token'].'.json'));
         error_log('[CAMY payout] transfer recorded order='.$orderId.' amount='.(string)$amount.' admin='.(string)$admin['id']);
-        response(['order'=>$state['orders'][$index],'message'=>'Entrepreneur margin transfer recorded successfully.']);
+        response(['order'=>$state['orders'][$index],'message'=>'Payout recorded successfully.']);
     }
     if(preg_match('#^/marketplace/orders/([^/]+)/confirm-delivery$#',$path,$match)&&$method==='POST'){
         $customer=customer_required($pdo);$pdo->beginTransaction();$state=market_state($pdo,true);$index=null;
@@ -246,7 +309,7 @@ function workflow_route(PDO $pdo,string $path,string $method): void {
         market_save($pdo,$state);$pdo->commit();$record=$state['settlements'][$index];unset($record['receiptPath']);response(['settlement'=>$record,'state'=>$state]);
     }
     if(preg_match('#^/marketplace/credit/settlements/([^/]+)/receipt$#',$path,$matches)&&$method==='GET'){
-        $user=current_user($pdo);if(!$user)response(['message'=>'Authentication required.'],401);$state=market_state($pdo);$record=null;foreach($state['settlements']??[] as $entry)if((string)$entry['id']===(string)$matches[1]){$record=$entry;break;}if(!$record)response(['message'=>'Settlement not found.'],404);if(!in_array($user['role'],['admin','manager'],true)&&(string)($record['entrepreneurId']??'')!==(string)$user['member_id'])response(['message'=>'You cannot view this receipt.'],403);$file=__DIR__.'/../private/receipts/'.basename((string)($record['receiptPath']??''));if(!is_file($file))response(['message'=>'Receipt not found.'],404);header('Content-Type: '.(mime_content_type($file)?:'application/octet-stream'));header('Content-Disposition: inline; filename="'.basename($file).'"');header('Content-Length: '.filesize($file));readfile($file);exit;
+        $user=current_user($pdo);if(!$user)response(['message'=>'Authentication required.'],401);$state=market_state($pdo);$record=null;foreach($state['settlements']??[] as $entry)if((string)$entry['id']===(string)$matches[1]){$record=$entry;break;}if(!$record)response(['message'=>'Settlement not found.'],404);if(!in_array($user['role'],['admin','manager'],true)&&(string)($record['entrepreneurId']??'')!==(string)$user['member_id'])response(['message'=>'You cannot view this receipt.'],403);$file=private_path('receipts/'.basename((string)($record['receiptPath']??'')));if(!is_file($file))response(['message'=>'Receipt not found.'],404);header('Content-Type: '.(mime_content_type($file)?:'application/octet-stream'));header('Content-Disposition: inline; filename="'.basename($file).'"');header('Content-Length: '.filesize($file));readfile($file);exit;
     }
     if(preg_match('#^/marketplace/credit/settlements/([^/]+)/collection$#',$path,$matches)&&$method==='POST'){
         $admin=require_admin($pdo);$data=input();$collected=filter_var($data['collected']??null,FILTER_VALIDATE_BOOLEAN,FILTER_NULL_ON_FAILURE);if($collected===null)response(['message'=>'Choose whether the store cash was collected.'],422);
@@ -284,7 +347,7 @@ function workflow_route(PDO $pdo,string $path,string $method): void {
         }
         if($action==='receipt'&&$method==='GET'){
             $receiptPath=$row['receiptPath'] ?? '';if(!$receiptPath&&$supply){$q=$pdo->prepare('SELECT receipt_path FROM stock_supply_requests WHERE id=?');$q->execute([$row['id']]);$receiptPath=$q->fetchColumn() ?: '';}
-            $file=__DIR__.'/../private/receipts/'.basename((string)$receiptPath);if(!is_file($file))response(['message'=>'Receipt not found.'],404);$pdo->commit();header('Content-Type: '.(mime_content_type($file) ?: 'application/octet-stream'));header('Content-Disposition: inline; filename="'.basename($file).'"');header('Content-Length: '.filesize($file));readfile($file);exit;
+            $file=private_path('receipts/'.basename((string)$receiptPath));if(!is_file($file))response(['message'=>'Receipt not found.'],404);$pdo->commit();header('Content-Type: '.(mime_content_type($file) ?: 'application/octet-stream'));header('Content-Disposition: inline; filename="'.basename($file).'"');header('Content-Length: '.filesize($file));readfile($file);exit;
         }
         if($method!=='POST')response(['message'=>'Method not allowed.'],405);
         if($action==='receipt'){

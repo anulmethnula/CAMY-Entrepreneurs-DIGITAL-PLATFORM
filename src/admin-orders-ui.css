@@ -218,6 +218,14 @@
 .admin-assisted-order .smart-results { border-radius: 9px; border-color: #d5dfe7; box-shadow: 0 8px 24px #18364b14; }
 .admin-assisted-order .smart-results strong { font-size: 13px; }
 .admin-assisted-order .smart-results small { font-size: 11px; }
+.admin-assisted-order .product-results { max-height: 360px; padding: 0 7px 7px; }
+.admin-assisted-order .product-results > header { position: sticky; z-index: 2; top: 0; margin: 0 -7px 5px; padding: 11px 14px; border-bottom: 1px solid #dce7ed; background: #f7fbfd; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.admin-assisted-order .product-results > header strong { color: #174d6b; font-size: 11px; }
+.admin-assisted-order .product-results > header small { color: #718899; font-size: 9px; }
+.admin-assisted-order .smart-results > header { position: sticky; z-index: 2; top: 0; margin: -6px -6px 5px; padding: 11px 14px; border-bottom: 1px solid #dce7ed; background: #f7fbfd; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.admin-assisted-order .smart-results > header strong { color: #174d6b; font-size: 11px; }
+.admin-assisted-order .smart-results > header small { color: #718899; font-size: 9px; }
+.admin-assisted-order .manual-order-validation { max-width: 720px; margin: 8px 0 0; color: #ffd7d2; font-size: 11px; font-weight: 750; line-height: 1.45; }
 .admin-assisted-order .selected-entrepreneur { border-radius: 9px; border-color: #cee4d8; background: #f2f9f5; }
 .admin-assisted-order .selected-entrepreneur p { font-size: 11px; }
 .admin-assisted-order .multi-order-items > article { border-color: var(--orders-line); border-radius: 9px; grid-template-columns: 48px minmax(150px,1fr) 100px 160px 108px 36px; gap: 12px; padding: 14px; }

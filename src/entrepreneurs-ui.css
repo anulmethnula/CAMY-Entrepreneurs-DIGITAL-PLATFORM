@@ -33,8 +33,13 @@
 .camy-entrepreneurs-workspace .management-filters { padding:16px 24px; gap:12px; border:0; border-top:1px solid var(--crm-border); border-bottom:1px solid var(--crm-border); border-radius:0; background:#f8fafc; grid-template-columns:minmax(220px,1fr) 170px auto; }
 .camy-entrepreneurs-workspace .management-filters input { font-size:13px; }
 .camy-entrepreneurs-workspace .management-filters .btn { padding-inline:16px; font-size:12px; border-radius:10px; }
-.camy-entrepreneurs-workspace .people-table .data-row { min-width:940px; grid-template-columns:minmax(250px,1.8fr) 150px minmax(120px,1fr) minmax(100px,.8fr) minmax(100px,.8fr) 40px 48px; min-height:84px; gap:14px; }
-.camy-entrepreneurs-workspace .people-table .data-row.head { min-height:46px; background:#f1f5f8; font-size:11px; letter-spacing:.04em; }
+.camy-entrepreneurs-workspace .entrepreneur-directory-section { min-width:0; }
+.camy-entrepreneurs-workspace .entrepreneur-directory-section>.table-card { min-width:0; overflow-x:auto; overflow-y:hidden; overscroll-behavior-inline:contain; transform:none!important; }
+.camy-entrepreneurs-workspace .entrepreneur-directory-section>.table-card:hover { transform:none!important; box-shadow:none!important; }
+.camy-entrepreneurs-workspace .people-table { width:max(100%,980px); min-width:980px; }
+.camy-entrepreneurs-workspace .people-table .data-row { width:100%; min-width:0; box-sizing:border-box; grid-template-columns:minmax(250px,1.8fr) 150px minmax(120px,1fr) minmax(100px,.8fr) minmax(100px,.8fr) 56px 72px; min-height:84px; gap:14px; }
+.camy-entrepreneurs-workspace .people-table .data-row.head { position:static; min-height:46px; background:#f1f5f8; font-size:11px; letter-spacing:.04em; }
+.camy-entrepreneurs-workspace .people-table .data-row.head>span:nth-last-child(-n+2) { text-align:center; white-space:nowrap; }
 .camy-entrepreneurs-workspace .people-table .data-row:not(.head)>span { font-size:13px; font-variant-numeric:tabular-nums; }
 .camy-entrepreneurs-workspace .people-table .person strong { font-size:14px; }
 .camy-entrepreneurs-workspace .people-table .person small { font-size:12px; }

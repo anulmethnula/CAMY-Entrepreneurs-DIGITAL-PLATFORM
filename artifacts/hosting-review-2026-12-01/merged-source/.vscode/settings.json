@@ -1,6 +1,0 @@
-{
-  "files.associations": {
-    "*.sql": "sql"
-  },
-  "mssql.intelliSense.enableIntelliSense": false
-}

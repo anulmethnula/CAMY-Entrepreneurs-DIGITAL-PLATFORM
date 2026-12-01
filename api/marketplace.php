@@ -11,6 +11,12 @@ function market_safe_settlement(array $record): array {
     return $record;
 }
 function market_safe_order(array $record): array { unset($record['invoicePath'],$record['receiptPath'],$record['trackingToken']); return $record; }
+function market_categories(array $categories, array $products = []): array {
+    foreach($products as $product)$categories[]=$product['category'] ?? '';
+    $clean=[];$seen=[];
+    foreach($categories as $category){$name=trim((string)$category);$key=strtolower($name);if($name===''||isset($seen[$key]))continue;$seen[$key]=true;$clean[]=$name;}
+    return $clean;
+}
 
 function market_state(PDO $pdo, bool $lock = false): array {
     $ownsTransaction=!$pdo->inTransaction();if($ownsTransaction)$pdo->beginTransaction();
@@ -25,10 +31,10 @@ function market_state(PDO $pdo, bool $lock = false): array {
     if(!isset($state['settlements'])||!is_array($state['settlements'])){$state['settlements']=[];$changed=true;}
     // Hydrate the dropship payout ledger in bulk. This avoids the previous N+1
     // INSERT + SELECT pair for every order on every 10-second dashboard refresh.
-    $payoutRows=$pdo->query("SELECT order_id,client_payment_method,payout_status,payout_reference,payout_receipt_path,paid_at,payout_due_at,collection_status FROM entrepreneur_payouts")->fetchAll();
+    $payoutRows=$pdo->query("SELECT order_id,client_payment_method,payout_status,payout_amount,payout_reference,payout_receipt_path,paid_at,payout_due_at,collection_status FROM entrepreneur_payouts")->fetchAll();
     $payoutByOrder=[];foreach($payoutRows as $row)$payoutByOrder[(string)$row['order_id']]=$row;
     $insertPayout=$pdo->prepare("INSERT IGNORE INTO entrepreneur_payouts(order_id,entrepreneur_member_id,client_payment_method,client_total,camy_cost,payout_amount,collection_status,payout_status,collected_at,payout_due_at) VALUES(?,?,?,?,?,?,?,?,?,?)");
-    foreach($state['orders'] ?? [] as &$ledgerOrder){
+    foreach($state['orders'] as &$ledgerOrder){
         if(($ledgerOrder['orderMode'] ?? '')!=='dropship')continue;
         $orderId=(string)$ledgerOrder['id'];$clientTotal=round((float)($ledgerOrder['amount'] ?? 0),2);$camyCost=round((float)($ledgerOrder['camyCost'] ?? $clientTotal),2);$margin=round((float)($ledgerOrder['entrepreneurMargin'] ?? max(0,$clientTotal-$camyCost)),2);
         $delivered=($ledgerOrder['status'] ?? '')==='Delivered';$ledgerRow=$payoutByOrder[$orderId] ?? null;
@@ -40,7 +46,7 @@ function market_state(PDO $pdo, bool $lock = false): array {
             $insertPayout->execute([$orderId,$ledgerOrder['entrepreneurId'],$method,$clientTotal,$camyCost,$margin,$delivered?'collected':'pending',$defaultPayout,$collectedAt,null]);
             $ledgerRow=['client_payment_method'=>$method,'payout_status'=>$defaultPayout,'payout_reference'=>null,'payout_receipt_path'=>null,'paid_at'=>null,'payout_due_at'=>null,'collection_status'=>$delivered?'collected':'pending'];$payoutByOrder[$orderId]=$ledgerRow;
         }
-        $ledgerOrder['payoutAmount']=$margin;$ledgerOrder['payoutStatus']=$ledgerRow['payout_status']==='cancelled'&&$margin<=0?'not_required':$ledgerRow['payout_status'];
+        $ledgerOrder['payoutAmount']=in_array($ledgerRow['payout_status'],['paid','reversal_required'],true)?(float)($ledgerRow['payout_amount'] ?? $margin):$margin;$ledgerOrder['payoutStatus']=$ledgerRow['payout_status']==='cancelled'&&$margin<=0?'not_required':$ledgerRow['payout_status'];
         $ledgerOrder['clientPaymentStatus']=$ledgerRow['collection_status']==='collected'?'Collected by CAMY':'Collect on delivery';
         if($ledgerRow['payout_reference'])$ledgerOrder['payoutReference']=$ledgerRow['payout_reference'];
         if($ledgerRow['payout_receipt_path'])$ledgerOrder['payoutReceipt']='/api/marketplace/orders/'.$orderId.'/payout-receipt';
@@ -50,9 +56,11 @@ function market_state(PDO $pdo, bool $lock = false): array {
     if(empty($state['products'])&&empty($state['catalogue_seeded'])){
         $rows=$pdo->query("SELECT id,code,name,category,description,price,billing_price,delivery_cost,packaging_cost,free_delivery,stock,image FROM products WHERE status='active' ORDER BY id")->fetchAll();
         if($rows){$state['products']=array_map(static fn($row)=>['id'=>(int)$row['id'],'code'=>$row['code'],'name'=>$row['name'],'category'=>$row['category'],'description'=>$row['description'],'price'=>(float)$row['price'],'billingPrice'=>(float)($row['billing_price'] ?? $row['price']),'deliveryCost'=>(float)($row['delivery_cost'] ?? 0),'packagingCost'=>(float)($row['packaging_cost'] ?? 0),'freeDelivery'=>(bool)($row['free_delivery'] ?? true),'stock'=>(int)$row['stock'],'image'=>$row['image'] ?: '/products/classic-set.png','specs'=>[]],$rows);$state['catalogue_live']=true;}
-        else{$demo=json_decode((string)file_get_contents(__DIR__.'/../database/demo_catalog.json'),true);$state['products']=$demo['products'] ?? [];$state['tiers']=$demo['tiers'] ?? [];$state['catalogue_live']=false;}
+        else{$demo=catalogue_demo_data();$state['products']=$demo['products'];$state['tiers']=$demo['tiers'];$state['catalogue_live']=false;}
         $state['catalogue_seeded']=true;$changed=true;
     }
+    $storedCategories=market_categories(is_array($state['categories'] ?? null)?$state['categories']:[], $state['products'] ?? []);
+    if(($state['categories'] ?? null)!==$storedCategories){$state['categories']=$storedCategories;$changed=true;}
     if(!array_key_exists('catalogue_live',$state)){$state['catalogue_live']=!empty($state['inventory'])||!empty($state['requests'])||!empty($state['orders'])||(int)$pdo->query('SELECT COUNT(*) FROM products')->fetchColumn()>0;$changed=true;}
     // CAMY rule: no successful sale for 90 days deactivates the account. Run this
     // maintenance once per calendar day instead of on every state poll.
@@ -116,14 +124,22 @@ function market_public(array $state): array {
     return ['products'=>array_map(static fn($product)=>array_merge($product,['stock'=>($product['stock'] ?? 0)>0?1:0]),$publishedProducts), 'entrepreneurs'=>array_map(static function($person){$name=trim((string)($person['name'] ?? 'CAMY Partner'));$parts=preg_split('/\s+/', $name) ?: [];return ['id'=>$person['id'],'name'=>$name,'initials'=>strtoupper(implode('',array_map(static fn($part)=>substr($part,0,1),array_slice($parts,0,2)))),'city'=>$person['city'] ?? 'Sri Lanka','stage'=>$person['stage'] ?? 'Trial seller','sales'=>round((float)($person['sales'] ?? 0),2)];}, $realEntrepreneurs), 'inventory'=>array_map(static fn($item)=>['entrepreneurId'=>$item['entrepreneurId'],'productId'=>$item['productId'],'qty'=>$item['qty']>0?999999:0,'price'=>$item['price'] ?? null],$publicInventory)];
 }
 require_once __DIR__.'/workflow.php';
+require_once __DIR__.'/payout_upload.php';
+require_once __DIR__.'/reports.php';
+require_once __DIR__.'/direct_sales.php';
+require_once __DIR__.'/sales_corrections.php';
 function market_route(PDO $pdo, string $path, string $method): void {
+    sale_correction_route($pdo,$path,$method);
+    direct_sales_route($pdo,$path,$method);
+    payout_upload_route($pdo,$path,$method);
+    reports_route($pdo,$path,$method);
     if(str_starts_with($path,'/customer/')||in_array($path,['/marketplace/public','/marketplace/preview'],true)||($path==='/marketplace/orders'&&$method==='POST')) {
         response(['message'=>'The customer portal has been retired. Orders are now entered by CAMY entrepreneurs.'],410);
     }
     return_route($pdo,$path,$method);
     workflow_route($pdo,$path,$method);
     if($path==='/marketplace/preview' && $method==='GET'){
-        $catalogue=json_decode((string)file_get_contents(__DIR__.'/../database/demo_catalog.json'),true,64,JSON_THROW_ON_ERROR);
+        $catalogue=catalogue_demo_data();
         $shops=[['id'=>'PREVIEW-COLOMBO','name'=>'Colombo Home Essentials · Sample','city'=>'Colombo','stage'=>'Preview'],['id'=>'PREVIEW-KANDY','name'=>'Kandy Living · Sample','city'=>'Kandy','stage'=>'Preview']];
         $inventory=[];foreach($catalogue['products'] as $index=>$product){$inventory[]=['entrepreneurId'=>$shops[$index%2]['id'],'productId'=>$product['id'],'qty'=>999999,'price'=>$product['price']];if($index<3)$inventory[]=['entrepreneurId'=>$shops[($index+1)%2]['id'],'productId'=>$product['id'],'qty'=>999999,'price'=>round($product['price']*1.03,2)];}
         response(['preview'=>true,'products'=>$catalogue['products'],'entrepreneurs'=>$shops,'inventory'=>$inventory,'ratingSummary'=>[]]);
@@ -146,15 +162,26 @@ function market_route(PDO $pdo, string $path, string $method): void {
         }
         $member=(string) $user['member_id'];
         $self=null;foreach($state['entrepreneurs'] ?? [] as $person)if((string)$person['id']===$member){$self=$person;break;}
-        // Entrepreneurs receive the complete CAMY product information, but never the
-        // warehouse quantity. `stock` is deliberately reduced to an availability flag.
-        $entrepreneurProducts=array_map(static fn($product)=>array_merge($product,['stock'=>(($product['stock'] ?? 0)>0?1:0)]),array_values(array_filter($state['products'] ?? [],static fn($product)=>($product['published'] ?? true)===true)));
+        // Entrepreneurs receive the real warehouse quantity so their quantity
+        // selector and order validation use the same stock shown to CAMY Admin.
+        // The internal delivery/packaging breakdown remains admin-only. Air
+        // conditioners retain their separate delivery charge at checkout.
+        $entrepreneurProducts=array_map(static function($product){
+            $airConditioner=($product['deliveryChargeVisible'] ?? false)===true||strcasecmp((string)($product['category'] ?? ''),'Air Conditioners')===0;
+            $product['stock']=max(0,(int)($product['stock'] ?? 0));
+            $freeDelivery=($product['freeDelivery'] ?? true)===true;
+            $product['price']=round((float)($product['billingPrice']??$product['price']??0)+(float)($product['packagingCost']??0)+($freeDelivery?(float)($product['deliveryCost']??0):0),2);
+            $product['freeDelivery']=$freeDelivery;$product['deliveryChargeVisible']=!$freeDelivery;
+            unset($product['billingPrice'],$product['packagingCost']);
+            if($freeDelivery)unset($product['deliveryCost']);
+            return $product;
+        },array_values(array_filter($state['products'] ?? [],static fn($product)=>($product['published'] ?? true)===true)));
         response(['products'=>$entrepreneurProducts,'catalogue_live'=>$state['catalogue_live'] ?? false,'entrepreneurs'=>market_public($state)['entrepreneurs'],'self'=>$self,'tiers'=>$state['tiers'] ?? [],'inventory'=>array_values(array_filter($state['inventory'] ?? [],static fn($item)=>$item['entrepreneurId']===$member)),'requests'=>array_values(array_filter($state['requests'] ?? [],static fn($item)=>$item['entrepreneurId']===$member)),'orders'=>array_map('market_safe_order',array_values(array_filter($state['orders'] ?? [],static fn($item)=>$item['entrepreneurId']===$member))),'settlements'=>array_map('market_safe_settlement',array_values(array_filter($state['settlements'] ?? [],static fn($item)=>(string)$item['entrepreneurId']===$member)))]);
     }
     if (preg_match('#^/marketplace/requests/([^/]+)/receipt$#',$path,$matches) && $method==='GET') {
         $user=current_user($pdo);if(!$user) response(['message'=>'Authentication required.'],401);
         $query=$pdo->prepare('SELECT entrepreneur_member_id,receipt_path FROM stock_supply_requests WHERE id=?');$query->execute([$matches[1]]);$row=$query->fetch();if(!$row||(!in_array($user['role'],['admin','manager'],true)&&(string)$row['entrepreneur_member_id']!==(string)$user['member_id'])) response(['message'=>'Receipt not found.'],404);
-        $file=__DIR__.'/../private/receipts/'.basename((string)$row['receipt_path']);if(!is_file($file)) response(['message'=>'Receipt not found.'],404);
+        $file=private_path('receipts/'.basename((string)$row['receipt_path']));if(!is_file($file)) response(['message'=>'Receipt not found.'],404);
         header('Content-Type: '.(mime_content_type($file) ?: 'application/octet-stream'));header('Content-Disposition: inline; filename="'.basename($file).'"');header('Content-Length: '.filesize($file));readfile($file);exit;
     }
     if ($path === '/marketplace/profile' && $method === 'POST') {
@@ -187,6 +214,7 @@ function market_route(PDO $pdo, string $path, string $method): void {
         if((string)$updated['code']!==(string)$current['code'])foreach($state['inventory'] ?? [] as $item)if((string)$item['productId']===(string)$current['id']&&(int)$item['qty']>0){$pdo->rollBack();response(['message'=>'A stocked product code cannot be changed.'],409);}
         $baseStock=array_key_exists('baseStock',$data)?(int)$data['baseStock']:(int)$updated['stock'];
         $updated['stock']=max(0,(int)$current['stock']+((int)$updated['stock']-$baseStock));
+        $proposed=$state['products'];$proposed[$index]=$updated;try{ds_catalogue_guard($pdo,$proposed);}catch(DirectSaleFailure $error){$pdo->rollBack();response(['message'=>$error->getMessage()],$error->status);}
         $state['products'][$index]=$updated;$state['catalogue_seeded']=true;market_save($pdo,$state);$pdo->commit();response(['ok'=>true,'product'=>$updated,'revision'=>$state['revision']]);
     }
     if ($path === '/marketplace/catalog' && $method === 'POST') {
@@ -202,16 +230,58 @@ function market_route(PDO $pdo, string $path, string $method): void {
         $serverStock=[];foreach($state['products'] as $product)$serverStock[(string)$product['id']]=(int)$product['stock'];
         $baseStock=is_array($data['baseStock'] ?? null)?$data['baseStock']:[];
         $incomingProducts=array_values($data['products']);foreach($incomingProducts as &$product){$id=(string)$product['id'];if(isset($serverStock[$id])){$base=array_key_exists($id,$baseStock)?(int)$baseStock[$id]:(int)$product['stock'];$product['stock']=max(0,$serverStock[$id]+((int)$product['stock']-$base));}}unset($product);
+        try{ds_catalogue_guard($pdo,$incomingProducts);}catch(DirectSaleFailure $error){$pdo->rollBack();response(['message'=>$error->getMessage()],$error->status);}
         $state['products']=$incomingProducts;
+        $state['categories']=is_array($data['categories'] ?? null)?market_categories($data['categories'],$incomingProducts):market_categories($state['categories'] ?? [],$incomingProducts);
         $state['catalogue_seeded']=true;
         market_save($pdo,$state);$pdo->commit();response(['ok'=>true,'state'=>$state]);
+    }
+    if(preg_match('#^/marketplace/orders/([^/]+)/invoice/notify$#',$path,$matches)&&$method==='POST'){
+        $admin=require_admin($pdo);$data=input();$email=trim((string)($data['email'] ?? ''));
+        if(!filter_var($email,FILTER_VALIDATE_EMAIL))response(['message'=>'Enter the customer email address.'],422);
+        $pdo->beginTransaction();$state=market_state($pdo,true);$index=null;
+        foreach($state['orders'] as $key=>$entry)if((string)$entry['id']===(string)$matches[1]){$index=$key;break;}
+        if($index===null){$pdo->rollBack();response(['message'=>'Order not found.'],404);}
+        $order=$state['orders'][$index];$document=private_path('receipts/'.basename((string)($order['invoicePath'] ?? '')));
+        if(empty($order['invoiceNumber'])||!is_file($document)){$pdo->rollBack();response(['message'=>'Save an invoice reference and document before sending.'],422);}
+        $reference=htmlspecialchars((string)$order['invoiceNumber'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+        $accepted=notification_send_email($email,'CAMY invoice for order '.$order['id'],'<p>Please find the current invoice attached for your CAMY order.</p><p>Invoice reference: '.$reference.'</p>',$document);
+        $state['orders'][$index]['invoiceNotifications'][]=['email'=>$email,'attemptedAt'=>date(DATE_ATOM),'requestedBy'=>$admin['id'],'reference'=>$order['invoiceNumber'],'status'=>$accepted?'accepted_by_mail_server':'failed'];
+        market_save($pdo,$state);$pdo->commit();
+        response(['order'=>market_safe_order($state['orders'][$index]),'message'=>$accepted?'Invoice email accepted by the mail server. Customer delivery is not confirmed.':'The mail server did not accept the email. The invoice remains saved; you can retry.']);
     }
     if(preg_match('#^/marketplace/orders/([^/]+)/invoice$#',$path,$matches)){
         $user=current_user($pdo);if(!$user)response(['message'=>'Authentication required.'],401);$pdo->beginTransaction();$state=market_state($pdo,$method==='POST');$index=null;foreach($state['orders'] as $key=>$entry)if((string)$entry['id']===(string)$matches[1]){$index=$key;break;}if($index===null){$pdo->rollBack();response(['message'=>'Order not found.'],404);}$order=$state['orders'][$index];
         if($method==='GET'){
-            if(!in_array($user['role'],['admin','manager'],true)&&(string)($order['entrepreneurId']??'')!==(string)$user['member_id']){$pdo->rollBack();response(['message'=>'You cannot view this invoice.'],403);}$file=__DIR__.'/../private/receipts/'.basename((string)($order['invoicePath']??''));if(!is_file($file)){$pdo->rollBack();response(['message'=>'Invoice not found.'],404);}$pdo->commit();header('Content-Type: '.(mime_content_type($file)?:'application/octet-stream'));header('Content-Disposition: inline; filename="'.basename($file).'"');header('Content-Length: '.filesize($file));readfile($file);exit;
+            if(!in_array($user['role'],['admin','manager'],true)&&(string)($order['entrepreneurId']??'')!==(string)$user['member_id']){$pdo->rollBack();response(['message'=>'You cannot view this invoice.'],403);}$file=private_path('receipts/'.basename((string)($order['invoicePath']??'')));if(!is_file($file)){$pdo->rollBack();response(['message'=>'Invoice not found.'],404);}$pdo->commit();header('Cache-Control: no-store');header('Content-Type: '.(mime_content_type($file)?:'application/octet-stream'));header('Content-Disposition: inline; filename="'.basename($file).'"');header('Content-Length: '.filesize($file));readfile($file);exit;
         }
-        $admin=require_admin($pdo);$data=input();$number=trim((string)($data['invoiceNumber']??''));if(!$number||strlen($number)>100){$pdo->rollBack();response(['message'=>'Enter a valid invoice reference number.'],422);}$hasDocument=!empty($data['invoice']);if($hasDocument){$file=workflow_invoice_document((string)$data['invoice'],$order['id'].'-invoice');$state['orders'][$index]['invoicePath']=$file;$state['orders'][$index]['invoice']='/api/marketplace/orders/'.rawurlencode($order['id']).'/invoice';}$state['orders'][$index]['invoiceNumber']=$number;$state['orders'][$index]['invoiceIssuedAt']=date(DATE_ATOM);$state['orders'][$index]['invoiceIssuedBy']=$admin['id'];$state['orders'][$index]['updatedAt']=date(DATE_ATOM);market_save($pdo,$state);$pdo->commit();$result=$state['orders'][$index];unset($result['invoicePath'],$result['trackingToken'],$result['receiptPath']);response(['order'=>$result,'message'=>$hasDocument?'Invoice reference and document saved successfully.':'Invoice reference saved successfully.']);
+        if($method!=='POST'){$pdo->rollBack();response(['message'=>'Method not allowed.'],405);}
+        $admin=require_admin($pdo);$data=input();$number=trim((string)($data['invoiceNumber']??''));
+        if($number===''||strlen($number)>100){$pdo->rollBack();response(['message'=>'Enter a valid invoice reference number.'],422);}
+        $version=(string)($order['invoiceVersion'] ?? $order['invoiceIssuedAt'] ?? '');
+        if(isset($data['expectedInvoiceVersion'])&&(string)$data['expectedInvoiceVersion']!==$version){$pdo->rollBack();response(['message'=>'This invoice changed in another session. Reopen the order before editing.'],409);}
+        $file=null;$hasDocument=!empty($data['invoice']);$now=date(DATE_ATOM);
+        try {
+            if($hasDocument)$file=workflow_invoice_document((string)$data['invoice'],$order['id'].'-invoice');
+            $next=&$state['orders'][$index];
+            if(!empty($order['invoiceNumber'])||!empty($order['invoicePath']))$next['invoiceHistory'][]=[
+                'reference'=>$order['invoiceNumber'] ?? '', 'documentName'=>basename((string)($order['invoicePath'] ?? '')),
+                'issuedAt'=>$order['invoiceIssuedAt'] ?? null, 'changedAt'=>$now, 'changedBy'=>$admin['id'],
+                'documentReplaced'=>$hasDocument
+            ];
+            if($file){$next['invoicePath']=$file;$next['invoice']='/api/marketplace/orders/'.rawurlencode($order['id']).'/invoice';}
+            $next['invoiceNumber']=$number;$next['invoiceIssuedAt']=$order['invoiceIssuedAt'] ?? $now;
+            $next['invoiceIssuedBy']=$order['invoiceIssuedBy'] ?? $admin['id'];
+            $next['invoiceUpdatedAt']=$now;$next['invoiceUpdatedBy']=$admin['id'];$next['invoiceVersion']=bin2hex(random_bytes(12));
+            market_save($pdo,$state);$pdo->commit();
+        } catch(Throwable $failure) {
+            if($pdo->inTransaction())$pdo->rollBack();
+            if($file)@unlink(private_path('receipts/'.basename($file)));
+            throw $failure;
+        }
+        // Delete only after the new record is committed. Failed saves retain the original.
+        if($file&&!empty($order['invoicePath'])&&$order['invoicePath']!==$file)@unlink(private_path('receipts/'.basename($order['invoicePath'])));
+        response(['order'=>market_safe_order($state['orders'][$index]),'message'=>empty($order['invoiceNumber'])?'Invoice submitted successfully.':'Invoice updated successfully.']);
     }
     if ($path === '/marketplace/requests' && $method === 'POST') {
         $user=current_user($pdo);if (!$user || $user['role']!=='entrepreneur' || !$user['member_id']) response(['message'=>'Entrepreneur access is required.'],403);
@@ -362,17 +432,19 @@ function market_route(PDO $pdo, string $path, string $method): void {
         $pdo->beginTransaction();$state=market_state($pdo,true);$index=null;foreach($state['orders'] as $key=>$order)if($order['id']===$matches[1]){$index=$key;break;}if($index===null){$pdo->rollBack();response(['message'=>'Shop order not found.'],404);}
         $order=$state['orders'][$index];
         $management=in_array($user['role'],['admin','manager'],true);$ownsDropship=($order['orderMode'] ?? '')==='dropship'&&$user['role']==='entrepreneur'&&(string)($user['member_id'] ?? '')===(string)($order['entrepreneurId'] ?? '');$ownerCancel=$ownsDropship&&$status==='Cancelled'&&in_array(($order['status'] ?? ''),['Pending','Processing'],true);$ownerRestore=$ownsDropship&&$status==='Processing'&&($order['status'] ?? '')==='Cancelled';
+        if(in_array($status,['Exchange pending','Exchange completed'],true)&&!$management)response(['message'=>'Only CAMY Admin can manage an exchange.'],403);
         if(($order['orderMode'] ?? '')==='dropship'&&!$management&&!$ownerCancel&&!$ownerRestore)response(['message'=>'You can cancel or restore your COD order only before CAMY dispatches it.'],403);
         workflow_owner($user,(string)$order['entrepreneurId']);
-        if(!($status==='Delivered'&&$order['status']==='Delivered'))workflow_transition($order['status'],$status,false);
+        $trackingOnlyUpdate=$management&&$status==='Dispatched'&&($order['status']??'')==='Dispatched';
+        if(!$trackingOnlyUpdate&&!($status==='Delivered'&&$order['status']==='Delivered'))workflow_transition($order['status'],$status,false);
         if($status==='Delivered'&&empty($order['deliveryConfirmations']['seller']))$state['orders'][$index]['deliveryConfirmations']['seller']=['id'=>(int)$user['id'],'name'=>$user['full_name'],'at'=>date(DATE_ATOM)];
         if($status==='Dispatched'){
             $trackingNumber=trim((string)($data['trackingNumber'] ?? ''));
             $courier=trim((string)($data['courier'] ?? ''));
-            if(!$trackingNumber||strlen($trackingNumber)>120||preg_match('/[\x00-\x1F\x7F]/',$trackingNumber)||strlen($courier)>120)response(['message'=>'Enter the courier tracking number (up to 120 characters) before dispatching.'],422);
+            if($trackingNumber===''||strlen($trackingNumber)>120||preg_match('/[\x00-\x1F\x7F]/',$trackingNumber)||strlen($courier)>120||preg_match('/[\x00-\x1F\x7F]/',$courier))response(['message'=>'Enter the courier tracking number (up to 120 characters) before dispatching.'],422);
             $state['orders'][$index]['trackingNumber']=$trackingNumber;
             $state['orders'][$index]['courier']=$courier;
-            $state['orders'][$index]['dispatchedAt']=date(DATE_ATOM);
+            if(!$trackingOnlyUpdate)$state['orders'][$index]['dispatchedAt']=date(DATE_ATOM);
         }
         if($status==='Awaiting payment'){$bank=[];foreach($state['entrepreneurs'] as $person)if((string)$person['id']===(string)$order['entrepreneurId'])$bank=$person['bankDetails'] ?? [];workflow_bank_required($bank);if($order['status']==='Pending'){workflow_reserve($state,$order['items'],(string)$order['entrepreneurId']);$state['orders'][$index]['reserved']=true;$state['orders'][$index]['bankDetails']=$bank;}}
         if($order['status']==='Cancelled'&&$status==='Processing'){$reserveShop=(($order['orderMode'] ?? '')==='dropship')?null:(string)$order['entrepreneurId'];if(!($order['reserved'] ?? false)){workflow_reserve($state,$order['items'],$reserveShop);$state['orders'][$index]['reserved']=true;}$state['orders'][$index]['clientPaymentStatus']='Collect on delivery';$state['orders'][$index]['payoutStatus']=((float)($order['entrepreneurMargin'] ?? 0)>0)?'pending_delivery':'not_required';unset($state['orders'][$index]['cancelledAt'],$state['orders'][$index]['dispatchedAt'],$state['orders'][$index]['deliveredAt']);$pdo->prepare("UPDATE entrepreneur_payouts SET collection_status='pending',collected_at=NULL,payout_due_at=NULL,payout_status=IF(payout_amount>0,'pending_delivery','cancelled') WHERE order_id=? AND payout_status<>'paid'")->execute([$matches[1]]);}
@@ -380,6 +452,12 @@ function market_route(PDO $pdo, string $path, string $method): void {
         if($order['status']==='Payment review'&&$status==='Awaiting payment'){$reason=trim((string)($data['reason'] ?? ''));if(!$reason)response(['message'=>'Explain why the receipt was rejected.'],422);$state['orders'][$index]['paymentNote']=$reason;}
         $state['orders'][$index]['updatedAt']=date(DATE_ATOM);
         if($status==='Delivered'&&empty($state['orders'][$index]['deliveredAt']))$state['orders'][$index]['deliveredAt']=date(DATE_ATOM);
+        if($status==='Exchange pending'){
+            $exchangeReason=trim((string)($data['reason'] ?? ''));
+            if(strlen($exchangeReason)<5||strlen($exchangeReason)>1000||preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f]/',$exchangeReason))response(['message'=>'Enter an exchange reason between 5 and 1000 characters.'],422);
+            $state['orders'][$index]['exchange']=['status'=>'Pending','reason'=>$exchangeReason,'requestedAt'=>date(DATE_ATOM),'requestedBy'=>(int)$user['id']];
+        }
+        if($status==='Exchange completed'){$state['orders'][$index]['exchange']['status']='Completed';$state['orders'][$index]['exchange']['completedAt']=date(DATE_ATOM);$state['orders'][$index]['exchange']['completedBy']=(int)$user['id'];}
         $state['orders'][$index]['status']=$status;
         $pdo->prepare("UPDATE shop_orders SET status=?,delivered_at=IF(?='Delivered',COALESCE(delivered_at,NOW()),delivered_at) WHERE id=?")->execute([$status,$status,$matches[1]]);
         if(($state['orders'][$index]['orderMode'] ?? '')==='dropship'){
@@ -397,10 +475,10 @@ function market_route(PDO $pdo, string $path, string $method): void {
                 if($status==='Returned')$state['orders'][$index]['clientPaymentStatus']='Returned';
             }
         }
-        $shop=$state['orders'][$index]['entrepreneurId'];$sales=0;foreach($state['orders'] as $entry)if($entry['entrepreneurId']===$shop&&$entry['status']==='Delivered')$sales+=catalogue_order_sales_value($entry);$credit=catalogue_credit_for_sales($state['tiers'],$sales);foreach($state['entrepreneurs'] as &$person)if((string)$person['id']===(string)$shop){$person['sales']=$sales;$person['credit']=$credit;$person['stage']=$credit>0?'Credit eligible':'Trial seller';break;}unset($person);
+        $shop=$state['orders'][$index]['entrepreneurId'];$sales=0;foreach($state['orders'] as $entry)if($entry['entrepreneurId']===$shop&&in_array($entry['status'],['Delivered','Exchange pending','Exchange completed'],true))$sales+=catalogue_order_sales_value($entry);$credit=catalogue_credit_for_sales($state['tiers'],$sales);foreach($state['entrepreneurs'] as &$person)if((string)$person['id']===(string)$shop){$person['sales']=$sales;$person['credit']=$credit;$person['stage']=$credit>0?'Credit eligible':'Trial seller';break;}unset($person);
         market_save($pdo,$state);
         $management=in_array($user['role'],['admin','manager'],true);
-        $responseProducts=$management?$state['products']:array_map(static fn($product)=>array_merge($product,['stock'=>(($product['stock'] ?? 0)>0?1:0)]),$state['products']);
+        $responseProducts=$management?$state['products']:array_map(static fn($product)=>array_merge($product,['stock'=>max(0,(int)($product['stock'] ?? 0))]),$state['products']);
         $responseOrders=array_values(array_filter($state['orders'],static fn($entry)=>$management||(string)$entry['entrepreneurId']===(string)$user['member_id']));
         if(!$management)$responseOrders=array_map('market_safe_order',$responseOrders);
         $pdo->commit();response(['orders'=>$responseOrders,'inventory'=>array_values(array_filter($state['inventory'],static fn($entry)=>in_array($user['role'],['admin','manager'],true)||(string)$entry['entrepreneurId']===(string)$user['member_id'])),'entrepreneurs'=>array_values(array_filter($state['entrepreneurs'],static fn($entry)=>in_array($user['role'],['admin','manager'],true)||(string)$entry['id']===(string)$user['member_id'])),'products'=>$responseProducts,'revision'=>$state['revision']]);
