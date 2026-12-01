@@ -23,3 +23,6 @@ Deploy the **contents of this directory only** to the document root of the new s
 
 ## Verification
 Synthetic assertions cover partial payment, pending bank verification, return across months, commission paid in a different period, reversed commissions, credit settlement separation, filters and duplicate order IDs. These do not prove correctness against live data. Compare staging totals and investigate Data quality flags; obtain Finance Manager sign-off. No operational writes, migration, expenses entry or payment approval is supported.
+
+## Finance workspace UI
+The redesigned portal uses native SVG charts (no external libraries), clickable metric cards with source-record report previews, a report library, searchable/paginated previews, CSV export of all matching rows, and browser Print / Save PDF. Current balances are always labeled separately from period transactions. No calculation model, API, database or authentication changes were made. Reports are based on recorded operational events and may contain reconciliation flags. Credit request amounts and pending proofs can overlap with outstanding credit; do not sum them.
