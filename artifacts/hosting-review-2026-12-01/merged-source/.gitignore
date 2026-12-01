@@ -1,0 +1,35 @@
+node_modules/
+dist/
+private/
+.env
+
+# Local development logs
+*.log
+.dev-server*.log
+.vite-server*.log
+.php-api*.log
+.ngrok*.log
+
+# Local / generated artifacts
+.artifacts/
+coverage/
+.tmp/
+tmp/
+
+# Generated deployment packages and local review output
+/artifacts/
+/production-package/
+/*.zip
+/*.zip.sha256
+/innerWidth
+/window.innerWidth[}])
+
+# Local environment overrides
+.env.*
+!.env*.example
+
+# Local caches and operating-system files
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

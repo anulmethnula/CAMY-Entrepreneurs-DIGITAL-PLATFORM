@@ -1,0 +1,116 @@
+name: CAMY Quality Check
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-and-schema:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: pdo_mysql
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      - name: Build React application
+        run: npm run build
+
+      - name: Lint PHP entry points
+        run: |
+          php -l api/index.php
+          php -l api/config.php
+          php -l api/marketplace.php
+          php -l api/security.php
+          php -l api/workflow.php
+          php -l api/storage.php
+          php -l api/catalogue.php
+          php -l api/profiles.php
+          php -l api/returns.php
+          php -l scripts/setup-local-db.php
+          php -l scripts/test-dropship-payout.php
+          php -l scripts/check-local-db.php
+
+      - name: Create clean database and apply schema
+        env:
+          CAMY_DB_HOST: 127.0.0.1
+          CAMY_DB_PORT: "3306"
+          CAMY_DB_NAME: camy_new
+          CAMY_DB_USER: root
+          CAMY_DB_PASSWORD: ""
+          CAMY_BOOTSTRAP_PASSWORD: "CAMY-CI-Temporary-123"
+        run: npm run db:reset
+
+      - name: Confirm API database bootstrap
+        env:
+          CAMY_DB_HOST: 127.0.0.1
+          CAMY_DB_PORT: "3306"
+          CAMY_DB_NAME: camy_new
+          CAMY_DB_USER: root
+          CAMY_DB_PASSWORD: ""
+          CAMY_BOOTSTRAP_PASSWORD: "CAMY-CI-Temporary-123"
+        run: php -r "require 'api/config.php'; \$pdo=database(); echo DB_NAME . ' tables=' . count(\$pdo->query('SHOW TABLES')->fetchAll()) . PHP_EOL;"
+
+      - name: Confirm registration schema
+        env:
+          CAMY_DB_HOST: 127.0.0.1
+          CAMY_DB_PORT: "3306"
+          CAMY_DB_NAME: camy_new
+          CAMY_DB_USER: root
+          CAMY_DB_PASSWORD: ""
+        run: |
+          php -r "require 'api/config.php'; \$pdo=database(); \$need=['address','occupation','has_online_business','social_media_url','followers_count','facebook_marketing','join_reason','agreement_accepted','nic_front_path','nic_back_path']; \$have=array_column(\$pdo->query('SHOW COLUMNS FROM registration_requests')->fetchAll(),'Field'); foreach(\$need as \$field){if(!in_array(\$field,\$have,true))throw new RuntimeException('Missing registration field '.\$field);} echo 'registration schema ok'.PHP_EOL;"
+
+      - name: Confirm operational indexes
+        env:
+          CAMY_DB_HOST: 127.0.0.1
+          CAMY_DB_PORT: "3306"
+          CAMY_DB_NAME: camy_new
+          CAMY_DB_USER: root
+          CAMY_DB_PASSWORD: ""
+        run: |
+          php -r "require 'api/config.php'; \$pdo=database(); \$need=['users'=>['users_role_status_member'],'stock_supply_requests'=>['supply_member_status_created'],'shop_orders'=>['shop_orders_member_status_delivery']]; foreach(\$need as \$table=>\$indexes){\$have=array_column(\$pdo->query('SHOW INDEX FROM '.\$table)->fetchAll(),'Key_name'); foreach(\$indexes as \$index){if(!in_array(\$index,\$have,true))throw new RuntimeException('Missing index '.\$table.'.'.\$index);}} echo 'operational indexes ok'.PHP_EOL;"
+
+      - name: Test dropship payout flow
+        env:
+          CAMY_DB_HOST: 127.0.0.1
+          CAMY_DB_PORT: "3306"
+          CAMY_DB_NAME: camy_new
+          CAMY_DB_USER: root
+          CAMY_DB_PASSWORD: ""
+        run: php scripts/test-dropship-payout.php
+
+      - name: Run database health check
+        env:
+          CAMY_DB_HOST: 127.0.0.1
+          CAMY_DB_PORT: "3306"
+          CAMY_DB_NAME: camy_new
+          CAMY_DB_USER: root
+          CAMY_DB_PASSWORD: ""
+        run: npm run db:check

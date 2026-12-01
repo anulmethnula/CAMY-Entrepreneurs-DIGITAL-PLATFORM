@@ -1,0 +1,238 @@
+[
+  {
+    "file": "private/camy.env.example",
+    "sha256": "1dad0c0e221057d52db01d8d30086c56102b1d59e37ef3aa302a8304091e80df"
+  },
+  {
+    "file": "private/catalogue/camy_price_list.json",
+    "sha256": "b0937f7a38a5a89e91a7cc5b31009a4e0eab710ce5f967328b11998c427448aa"
+  },
+  {
+    "file": "private/catalogue/demo_catalog.json",
+    "sha256": "79cf3ade630526d23f050eac44e54c1a172305fe50681e2be94cb350ecb47f6d"
+  },
+  {
+    "file": "private/schema.sql",
+    "sha256": "3abce619912788cc427e8d8442f17e04c25cae92d2489cb045d6700017a25494"
+  },
+  {
+    "file": "public_html/.htaccess",
+    "sha256": "83652ccab223eebccc5f5e7703cbce39b42a388153d3191eba560eaf4e28dfb2"
+  },
+  {
+    "file": "public_html/api/.htaccess",
+    "sha256": "e41f7b4191b2ce4ab25f0d4e29025f60a791380c2e846a2b549d5062f31b6a80"
+  },
+  {
+    "file": "public_html/api/catalogue.php",
+    "sha256": "02a77505ce9d3f1ea684e1d4de3202ac3766eeafb111b056218a41f0922de118"
+  },
+  {
+    "file": "public_html/api/config.php",
+    "sha256": "0ba4bf2b873d652422540cf5929464d24b554ece0031795485394a1138a4a3d9"
+  },
+  {
+    "file": "public_html/api/customers.php",
+    "sha256": "7ab2f2c13ef7d27e2d757af04991157a56c9a9a89c047a14059b58fb24952639"
+  },
+  {
+    "file": "public_html/api/customer_features.php",
+    "sha256": "904f4de5c45792f49f01690d380cce6c499b86be7aedaa90b41b3729a76c643f"
+  },
+  {
+    "file": "public_html/api/direct-sales-schema.sql",
+    "sha256": "f1f4b663161f269e40f64836528b9988d1d786f37f8e021ad8fe6940c053df31"
+  },
+  {
+    "file": "public_html/api/direct_sales.php",
+    "sha256": "f9880fa605c57d3be5415409a960c17c048d3616b47d0c6c79c1e8479737b6e9"
+  },
+  {
+    "file": "public_html/api/index.php",
+    "sha256": "1e0453ebabeae90c1cd61bf6779a6d2179aa784e848a0233522dffba2e49558a"
+  },
+  {
+    "file": "public_html/api/marketplace.php",
+    "sha256": "539c10fdc44d54a635ebfb221012a0d25be8e60f14ceebe2dbee8f2169959468"
+  },
+  {
+    "file": "public_html/api/notifications.php",
+    "sha256": "4e46a8002ff1e1d367e8c86c1b8aa469fc288f833e736cecf2fc8ea499f8ae9a"
+  },
+  {
+    "file": "public_html/api/payout_upload.php",
+    "sha256": "fbdd734970d5620dd0febbd023b98644cdc04f593e13437e7532150b0c8c3f4d"
+  },
+  {
+    "file": "public_html/api/profiles.php",
+    "sha256": "322d0f0b59e53296ed06c26ec27f516aa7d63349e986d397a65323039b033f5f"
+  },
+  {
+    "file": "public_html/api/reports.php",
+    "sha256": "887867c43f867677a5d0151b4cff8c8efdf6284f6fe1da698442280007b910cc"
+  },
+  {
+    "file": "public_html/api/returns.php",
+    "sha256": "cc5febd6eb85c85742fe9a50d093f32c2f8c184b09cf20b84c12b8ad50af06dc"
+  },
+  {
+    "file": "public_html/api/sales_corrections.php",
+    "sha256": "ce809e351a76e5250ee959a54cddf0cbc3456897e707f62d85e996ddd3481c46"
+  },
+  {
+    "file": "public_html/api/security.php",
+    "sha256": "196231e696728c90b1dc4fc53ba9d51b8c54f6f484d98e36e8e209266e08d0da"
+  },
+  {
+    "file": "public_html/api/staff.php",
+    "sha256": "245a5a7b31be45bdd3f0a31d8c7c4245bbaadad3621387cc8f2457786e36d449"
+  },
+  {
+    "file": "public_html/api/storage.php",
+    "sha256": "f8105c2a30c1d80105f7a2ef2ada7fbbdb3d0a906a52250581b32e7f6a35eedc"
+  },
+  {
+    "file": "public_html/api/workflow.php",
+    "sha256": "68d0b1571b2bccf748c62420285d842cf25680f26fc9d869824940d6807df541"
+  },
+  {
+    "file": "public_html/assets/camy-logo-transparent-CiSx_21K.png",
+    "sha256": "bc9934a7362b2b6e2f4eb71919a0a0c968e081a30a1ff299edfb59f27bfd3b05"
+  },
+  {
+    "file": "public_html/assets/exceljs.min-C57AhFcE.js",
+    "sha256": "f0a90618a7dcb1f7469dacd2f2bc3ad11176c87321253f1ec52c6299ca0edc6c"
+  },
+  {
+    "file": "public_html/assets/main-B6q6fcbX.css",
+    "sha256": "c42813941dea70db51feb2cc53fbe202edac505d1caf993176f028379bd299a2"
+  },
+  {
+    "file": "public_html/assets/main-DXWBZCVE.js",
+    "sha256": "c79e12a754e6bde3d7de46d4f1f566a9437cd58fe6e4eb70bca19814a38579b5"
+  },
+  {
+    "file": "public_html/camy-logo-tight.png",
+    "sha256": "8dbc32d192052fba63b090eeca808c8dff080f7f7fe7c054049e088fced9d7cc"
+  },
+  {
+    "file": "public_html/camy-logo-transparent.png",
+    "sha256": "bc9934a7362b2b6e2f4eb71919a0a0c968e081a30a1ff299edfb59f27bfd3b05"
+  },
+  {
+    "file": "public_html/camy-logo.png",
+    "sha256": "42db178fb9a1cb65f464fcf9db49110de28581fb0b766888c192f13bae34aba6"
+  },
+  {
+    "file": "public_html/index.html",
+    "sha256": "ddad79986895017e02229215aa0bbe9af28aa2dcfe8fa9cfc8149425595062db"
+  },
+  {
+    "file": "public_html/products/ac-12000.png",
+    "sha256": "2f04f4e43fd489cef233496c31c9dfda20c20baf15dd3112343d94671d936b0a"
+  },
+  {
+    "file": "public_html/products/ac-18000.png",
+    "sha256": "b2ef63103e43be34231cc4cd5480745cd0c42c06ac8a952701e5cab68ac3da94"
+  },
+  {
+    "file": "public_html/products/ac-24000.png",
+    "sha256": "04e0f785ea6a4312481673d3f244ba6c0b1c1a09cc0929948bc885567064b073"
+  },
+  {
+    "file": "public_html/products/air-conditioner.png",
+    "sha256": "a34d5c7a7076bad183ee429e7c7732c92312f3ed49765a9ec830a6e656996e95"
+  },
+  {
+    "file": "public_html/products/casserole.png",
+    "sha256": "62ad744918a2efa2807e6031aa44919bc7c540d8b4fcc3e9d8af542848a85a2f"
+  },
+  {
+    "file": "public_html/products/classic-set.png",
+    "sha256": "3cbc26d178c194a4b988fc50008c61ebe583485d9835fdf284bac70d4fc8edab"
+  },
+  {
+    "file": "public_html/products/cookware-set.png",
+    "sha256": "5d8c6d3cb244bf83f66c2a526de4db497612ff7c3ebd84e37b7d9d9086f0e387"
+  },
+  {
+    "file": "public_html/products/double-door-fridge.jpeg",
+    "sha256": "38036bfc8b1830a5da3390c016f8c930c63e7b402de0ac9a31637b055825a0d0"
+  },
+  {
+    "file": "public_html/products/frypan-22.png",
+    "sha256": "a1121d3376a5aeaaa43ac0378383264a0b55989e3daa93b408f9fcd1413ab038"
+  },
+  {
+    "file": "public_html/products/frypan-24.png",
+    "sha256": "ed5f801ec1c00c3e02811087819de6ce70c8cf87eea33baaa3be828c237984d6"
+  },
+  {
+    "file": "public_html/products/frypan-range.png",
+    "sha256": "7583693c4cf98c56959f719a13259b317fbe39c28b56b0bb7773d96fa238d5e6"
+  },
+  {
+    "file": "public_html/products/gas-cooker.png",
+    "sha256": "6832c58939e9d13d4ddbd083203340e5cc84af21115e5b27d10d7a9013bc7da6"
+  },
+  {
+    "file": "public_html/products/helmet.png",
+    "sha256": "43dc4cdf7acd6c0e047d8a2dad824808e54dc37992f1999fbff1a44149f94942"
+  },
+  {
+    "file": "public_html/products/hopper-pan.png",
+    "sha256": "a5cd53777f0e782bd0bb6407e0f64d5ffc7767bf7b390e72af33643e5432f79f"
+  },
+  {
+    "file": "public_html/products/kettle.png",
+    "sha256": "7e2fccee4ef47ca8deeec5333829b8a6175ba2fae34d19b68c953aff88e454d3"
+  },
+  {
+    "file": "public_html/products/mini-fridge.jpeg",
+    "sha256": "8a0c07560f94b30a490140cc45ab740188026ee46e1d53817af7b76f3e48abdf"
+  },
+  {
+    "file": "public_html/products/pressure-cooker.png",
+    "sha256": "86337637200625f33a3665316281e2babbb7b55f07d4ddd099ff1857c8d07867"
+  },
+  {
+    "file": "public_html/products/smart-tv.png",
+    "sha256": "6ffeb9bd16b0b88bb2dfd19e4062cca9e1eddf44baffa0bd6b49e06ef9310d44"
+  },
+  {
+    "file": "public_html/products/stand-fan.png",
+    "sha256": "bdb59fef789fa131a6566b5556c9e77257d11986cf99b70c0ff9d66382739665"
+  },
+  {
+    "file": "public_html/products/wall-clock.png",
+    "sha256": "808e08f01e1740fb4b41fe43d27887155db8503f2810302baea3d5ac892aae1d"
+  },
+  {
+    "file": "public_html/products/water-filter.png",
+    "sha256": "506eb637c491dbde47edbe0b540d68772e227b329c027665ee37f66574767c9c"
+  },
+  {
+    "file": "public_html/register.html",
+    "sha256": "1b72c3d79096961c9e6bca09a6b33e2bfd771c263983810afeab1dff3938cd05"
+  },
+  {
+    "file": "public_html/robots.txt",
+    "sha256": "757da383235c8a0e19cdf156ac0f21fb51e73fb63d81ef0c7f80eca855f1f73e"
+  },
+  {
+    "file": "public_html/site.webmanifest",
+    "sha256": "5999a38195348170dc03bc17bac623c6d04dd1ea8ef4d326f4088c6e25505081"
+  },
+  {
+    "file": "public_html/sitemap.xml",
+    "sha256": "79cbcd64513968288a700144359016312b3da6442782c6739c46d34676078edc"
+  },
+  {
+    "file": "public_html/sw.js",
+    "sha256": "7bb8f09906cebeb9eec864742f4aef27995d914c539e2ee3b9622c0aac732ff4"
+  },
+  {
+    "file": "START-HERE.txt",
+    "sha256": "a74a819e62d6557d14868a4f628a3aa878d6ad5c5345c5d8cd794308d490bd01"
+  }
+]

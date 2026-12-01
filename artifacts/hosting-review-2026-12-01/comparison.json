@@ -1,0 +1,222 @@
+[
+  {
+    "file": ".htaccess",
+    "status": "hosting-only"
+  },
+  {
+    "file": "api/.htaccess",
+    "status": "identical"
+  },
+  {
+    "file": "api/catalogue.php",
+    "status": "identical"
+  },
+  {
+    "file": "api/config.php",
+    "status": "identical"
+  },
+  {
+    "file": "api/customers.php",
+    "status": "identical"
+  },
+  {
+    "file": "api/customer_features.php",
+    "status": "different"
+  },
+  {
+    "file": "api/direct-sales-schema.sql",
+    "status": "identical"
+  },
+  {
+    "file": "api/direct_sales.php",
+    "status": "identical"
+  },
+  {
+    "file": "api/index.php",
+    "status": "identical"
+  },
+  {
+    "file": "api/marketplace.php",
+    "status": "identical"
+  },
+  {
+    "file": "api/notifications.php",
+    "status": "identical"
+  },
+  {
+    "file": "api/payout_upload.php",
+    "status": "identical"
+  },
+  {
+    "file": "api/profiles.php",
+    "status": "different"
+  },
+  {
+    "file": "api/reports.php",
+    "status": "identical"
+  },
+  {
+    "file": "api/returns.php",
+    "status": "different"
+  },
+  {
+    "file": "api/sales_corrections.php",
+    "status": "identical"
+  },
+  {
+    "file": "api/security.php",
+    "status": "identical"
+  },
+  {
+    "file": "api/staff.php",
+    "status": "identical"
+  },
+  {
+    "file": "api/storage.php",
+    "status": "identical"
+  },
+  {
+    "file": "api/workflow.php",
+    "status": "identical"
+  },
+  {
+    "file": "assets/camy-logo-transparent-CiSx_21K.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "assets/exceljs.min-C57AhFcE.js",
+    "status": "hosting-only"
+  },
+  {
+    "file": "assets/main-B6q6fcbX.css",
+    "status": "hosting-only"
+  },
+  {
+    "file": "assets/main-DXWBZCVE.js",
+    "status": "hosting-only"
+  },
+  {
+    "file": "camy-logo-tight.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "camy-logo-transparent.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "camy-logo.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "index.html",
+    "status": "different"
+  },
+  {
+    "file": "products/ac-12000.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/ac-18000.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/ac-24000.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/air-conditioner.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/casserole.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/classic-set.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/cookware-set.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/double-door-fridge.jpeg",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/frypan-22.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/frypan-24.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/frypan-range.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/gas-cooker.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/helmet.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/hopper-pan.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/kettle.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/mini-fridge.jpeg",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/pressure-cooker.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/smart-tv.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/stand-fan.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/wall-clock.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "products/water-filter.png",
+    "status": "hosting-only"
+  },
+  {
+    "file": "register.html",
+    "status": "different"
+  },
+  {
+    "file": "robots.txt",
+    "status": "hosting-only"
+  },
+  {
+    "file": "site.webmanifest",
+    "status": "hosting-only"
+  },
+  {
+    "file": "sitemap.xml",
+    "status": "hosting-only"
+  },
+  {
+    "file": "sw.js",
+    "status": "hosting-only"
+  },
+  {
+    "file": "UPDATE-INSTRUCTIONS.txt",
+    "status": "hosting-only"
+  }
+]
