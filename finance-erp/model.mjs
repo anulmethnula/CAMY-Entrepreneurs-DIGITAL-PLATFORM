@@ -77,3 +77,46 @@ export function entrepreneurProfile(data,memberId){
     returnedCount:orders.filter(o=>o.status==='Returned').length,
     cancelledCount:orders.filter(o=>['Cancelled','Rejected'].includes(o.status)).length};
 }
+
+export function productCostModel(products,store={items:{}}){
+ const cents=v=>{if(v===null||v===undefined||v==='')return null;const n=Math.round(Number(v)*100);return Number.isSafeInteger(n)&&n>=0?n:null;};
+ const rows=(products||[]).map(p=>{
+   const raw=store.items?.[String(p.id)],cost=raw&&raw.code===p.code&&Number.isSafeInteger(raw.unitCostCents)&&raw.unitCostCents>=0?raw.unitCostCents:null;
+   const stock=Number(p.stock),qty=Number.isSafeInteger(stock)&&stock>=0&&p.stock!==null?stock:null;
+   const billing=cents(p.billing_price),selling=cents(p.price);
+   const gross=cost!==null&&billing!==null?billing-cost:null,margin=gross!==null&&billing>0?gross/billing*100:null;
+   const multiply=(a,b)=>a!==null&&b!==null&&Number.isSafeInteger(a*b)?a*b:null;
+   return {...p,cost,billing,selling,qty,gross,margin,stockCost:multiply(cost,qty),potentialGross:multiply(gross,qty),updatedAt:cost!==null?raw.updatedAt:null};
+ });
+ const total=(key)=>rows.reduce((n,r)=>n+(r[key]??0),0);
+ return {rows,count:rows.length,units:total('qty'),missing:rows.filter(r=>r.cost===null).length,uncostedUnits:rows.filter(r=>r.cost===null).reduce((n,r)=>n+(r.qty??0),0),knownStockCost:total('stockCost'),knownPotentialGross:total('potentialGross'),grossMissing:rows.filter(r=>r.potentialGross===null).length,low:rows.filter(r=>r.qty!==null&&r.qty>0&&r.qty<=5).length,out:rows.filter(r=>r.qty===0).length};
+}
+export function parseCostCSV(text,products){
+ // Excel-compatible comma-separated CSV, with quoted cells, escaped quotes and CRLF.
+ const input=String(text).replace(/^\uFEFF/,'');const records=[];let row=[],cell='',quoted=false,closed=false;
+ const pushCell=()=>{row.push(cell);cell='';closed=false;};
+ const pushRow=()=>{pushCell();if(row.some(c=>c.trim()!==''))records.push(row);row=[];};
+ for(let i=0;i<input.length;i++){const c=input[i];
+   if(quoted){if(c==='"'){if(input[i+1]==='"'){cell+='"';i++;}else{quoted=false;closed=true;}}else cell+=c;continue;}
+   if(c===','){pushCell();continue;}if(c==='\n'||c==='\r'){if(c==='\r'&&input[i+1]==='\n')i++;pushRow();continue;}
+   if(closed)throw Error('Unexpected text after a quoted CSV cell.');
+   if(c==='"'){if(cell!=='')throw Error('Invalid quote in CSV.');quoted=true;}else cell+=c;
+ }
+ if(quoted)throw Error('Unclosed quoted CSV field.');if(cell!==''||row.length||closed)pushRow();
+ if(!records.length)throw Error('Empty cost sheet.');
+ const header=records.shift().map(x=>x.trim().toLowerCase().replace(/\s+/g,' '));
+ const codeIndex=header.indexOf('product code'),costIndex=header.indexOf('unit cost');
+ if(codeIndex<0||costIndex<0||header.filter(x=>x==='product code').length!==1||header.filter(x=>x==='unit cost').length!==1)throw Error('Use the template headers Product Code and Unit Cost.');
+ if(records.length>1000)throw Error('Maximum 1,000 rows per sheet.');
+ const map=new Map((products||[]).map(p=>[String(p.code),p])),seen=new Set(),rows=[],errors=[];
+ records.forEach((r,i)=>{const code=(r[codeIndex]??'').trim(),value=(r[costIndex]??'').trim(),line=i+2;
+   if(r.length!==header.length){errors.push('Row '+line+': wrong number of columns.');return;}
+   if(!value)return; // Blank cost does not overwrite existing data.
+   const p=map.get(code);if(!p){errors.push('Row '+line+': unknown product '+code);return;}
+   if(seen.has(code)){errors.push('Row '+line+': duplicate product '+code);return;}seen.add(code);
+   if(!/^(0|[1-9][0-9]{0,8})(?:\.[0-9]{1,2})?$/.test(value)){errors.push('Row '+line+': invalid unit cost for '+code);return;}
+   rows.push({code,productId:String(p.id),unitCost:value});
+ });
+ if(!rows.length&&!errors.length)errors.push('No unit costs entered.');
+ return {rows,errors};
+}

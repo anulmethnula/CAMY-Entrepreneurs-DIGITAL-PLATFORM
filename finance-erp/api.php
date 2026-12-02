@@ -67,6 +67,52 @@ function finance_account_write(string $path,string $action,array $body): array {
     }finally{if($tmp&&is_file($tmp))unlink($tmp);flock($lock,LOCK_UN);fclose($lock);}
 }
 
+
+function finance_cost_store(string $config): array {
+    $path=$config.'.product-costs.json';
+    if(!is_file($path))return ['revision'=>0,'items'=>[]];
+    $store=json_decode(file_get_contents($path),true,512,JSON_THROW_ON_ERROR);
+    if(!is_array($store)||!is_int($store['revision']??null)||!is_array($store['items']??null))throw new RuntimeException('Invalid product cost store');
+    return $store;
+}
+function finance_cost_cents($v): ?int {
+    if(!is_string($v)||!preg_match('/^(0|[1-9][0-9]{0,8})(?:\.([0-9]{1,2}))?$/D',$v,$m))return null;
+    return (int)$m[1]*100+(int)str_pad($m[2]??'',2,'0');
+}
+function finance_save_costs(string $config,array $body,array $products): array {
+    $lock=fopen($config.'.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Private finance lock unavailable');
+    $tmp=null;
+    try{
+        $cfg=json_decode(file_get_contents($config),true,512,JSON_THROW_ON_ERROR);
+        $email=(string)($_SESSION['email']??'');$hash=$cfg['accounts'][$email]??null;
+        if(!is_string($hash)||!hash_equals($hash,(string)($_SESSION['accountHash']??'')))reply(['message'=>'Sign in again.'],401);
+        if(!finance_is_admin($cfg,$email))reply(['message'=>'Finance Admin access required.'],403);
+        $store=finance_cost_store($config);
+        if(($body['revision']??null)!==$store['revision'])reply(['message'=>'Costs changed since your preview. Refresh and review the sheet again.'],409);
+        $rows=$body['rows']??null;
+        if(!is_array($rows)||!array_is_list($rows)||count($rows)<1||count($rows)>1000)reply(['message'=>'Upload between 1 and 1,000 cost rows.'],422);
+        $byCode=[];foreach($products as $p)$byCode[(string)$p['code']]=$p;
+        $updates=[];$seen=[];
+        foreach($rows as $i=>$r){
+            if(!is_array($r)||!is_string($r['code']??null)||!is_string($r['productId']??null))reply(['message'=>'Invalid row '.($i+1)],422);
+            $code=$r['code'];$p=$byCode[$code]??null;$key=(string)($p['id']??'');
+            if(!$p||$key!==$r['productId'])reply(['message'=>'Unknown or changed product code: '.$code],422);
+            if(isset($seen[$key]))reply(['message'=>'Duplicate product code: '.$code],422);
+            $seen[$key]=true;$cents=finance_cost_cents($r['unitCost']??null);
+            if($cents===null)reply(['message'=>'Invalid unit cost for '.$code.'. Use a non-negative amount with up to two decimals.'],422);
+            $updates[$key]=['code'=>$code,'unitCostCents'=>$cents,'updatedAt'=>date(DATE_ATOM),'updatedBy'=>$email];
+        }
+        foreach($updates as $key=>$value)$store['items'][$key]=$value;
+        $store['revision']++;
+        $path=$config.'.product-costs.json';$tmp=tempnam(dirname($config),'finance-cost-');
+        if($tmp===false)throw new RuntimeException('Private cost file cannot be written');
+        if(DIRECTORY_SEPARATOR!=='\\'&&!chmod($tmp,0600))throw new RuntimeException('Private cost file permissions failed');
+        $json=json_encode($store,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+        if(file_put_contents($tmp,$json)!==strlen($json)||!rename($tmp,$path))throw new RuntimeException('Private cost update failed');
+        $tmp=null;return $store;
+    }finally{if($tmp&&is_file($tmp))unlink($tmp);flock($lock,LOCK_UN);fclose($lock);}
+}
+
 try {
     $path=getenv('CAMY_FINANCE_CONFIG');
     if(!$path||!is_file($path))reply(['message'=>'Finance configuration is missing. See deployment guide.'],503);
@@ -117,12 +163,25 @@ try {
         if($admin)foreach($accounts as $address=>$unused)$list[]=['email'=>$address,'role'=>finance_is_admin($cfg,$address)?'Finance Admin':'Finance Viewer'];
         reply(['email'=>$email,'admin'=>$admin,'users'=>$list]);
     }
-    if($action!=='data'||$method!=='GET')reply(['message'=>'Not found.'],404);
+    $saveCosts=$action==='save-product-costs'&&$method==='POST';
+    if(!$saveCosts&&($action!=='data'||$method!=='GET'))reply(['message'=>'Not found.'],404);
     if(empty($_SESSION['email']))reply(['message'=>'Sign in required.'],401);
-    $_SESSION['seen']=time();session_write_close();
+    $_SESSION['seen']=time();
+    if($saveCosts&&!finance_is_admin($cfg,$_SESSION['email']))reply(['message'=>'Finance Admin access required.'],403);
+    $admin=finance_is_admin($cfg,$_SESSION['email']);
+    if(!$saveCosts)session_write_close();
     $db=$cfg['database']??[];if(empty($db['user'])||empty($db['password'])||empty($db['name'])||$db['user']==='root')throw new RuntimeException('Read-only database credentials required');
     $pdo=new PDO('mysql:host='.($db['host']??'127.0.0.1').';port='.(int)($db['port']??3306).';dbname='.$db['name'].';charset=utf8mb4',$db['user'],$db['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]);
     $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');$pdo->exec('START TRANSACTION READ ONLY');
+    $products=rows($pdo,"SELECT id,code,name,category,price,billing_price,delivery_cost,packaging_cost,free_delivery,stock FROM products WHERE status='active' ORDER BY name");
+    if($saveCosts){
+        $pdo->exec('COMMIT');
+        $raw=file_get_contents('php://input',false,null,0,262145);
+        if($raw===false||strlen($raw)>262144)reply(['message'=>'Cost sheet is too large.'],413);
+        $body=json_decode($raw,true);if(!is_array($body))reply(['message'=>'Invalid cost sheet.'],400);
+        $store=finance_save_costs($real,$body,$products);
+        reply(['ok'=>true,'revision'=>$store['revision']]);
+    }
     $orders=[];$direct=[];$people=[];$settlements=[];$requests=[];
     foreach(rows($pdo,'SELECT o.id,o.entrepreneur_member_id,o.status,o.total,o.created_at,o.delivered_at,o.record_json,p.client_total,p.camy_cost,p.payout_amount,p.collection_status,p.collected_at,p.payout_status,p.paid_at,p.payout_reference,p.order_id AS ledger_id FROM shop_orders o LEFT JOIN entrepreneur_payouts p ON p.order_id=o.id') as $r){
         $o=pick(decode_record($r['record_json']),['orderMode','createdBy','createdByUserId','entrepreneur','entrepreneurId','customer','product','qty','date','createdAt','deliveredAt','returnedAt','return','items','entrepreneurMargin']);
@@ -133,7 +192,7 @@ try {
     foreach(rows($pdo,'SELECT member_id,record_json FROM entrepreneur_directory') as $r){$p=pick(decode_record($r['record_json']),['name','credit','used','sales','stage','active','joined','city','email','phone']);$p['id']=$r['member_id'];$people[]=$p;}
     foreach(rows($pdo,'SELECT id,entrepreneur_member_id,amount,status,record_json FROM credit_settlement_requests') as $r){$s=pick(decode_record($r['record_json']),['verifiedAt','reviewedAt','method','createdAt','requestId','reference']);$settlements[]=$s+['id'=>$r['id'],'entrepreneurId'=>$r['entrepreneur_member_id'],'amount'=>$r['amount'],'status'=>$r['status']];}
     foreach(rows($pdo,'SELECT id,status,total,entrepreneur_member_id,record_json FROM stock_supply_requests WHERE record_json IS NOT NULL') as $r){$s=pick(decode_record($r['record_json']),['creditDueAt','creditRepaymentStatus','dispatchedAt','createdAt','creditIssuedAt','creditPaidAt','items']);$s['items']=array_map(fn($i)=>pick($i,['name','code','qty','price','camyPrice']),$s['items']??[]);$requests[]=$s+['id'=>$r['id'],'status'=>$r['status'],'total'=>$r['total'],'entrepreneurId'=>$r['entrepreneur_member_id']];}
-    $products=rows($pdo,"SELECT code,name,category,price,stock FROM products WHERE status='active' ORDER BY name");
     $pdo->exec('COMMIT');
-    reply(['asOf'=>date(DATE_ATOM),'orders'=>$orders,'directSales'=>$direct,'people'=>$people,'settlements'=>$settlements,'requests'=>$requests,'products'=>$products]);
+    $costs=finance_cost_store($real);
+    reply(['asOf'=>date(DATE_ATOM),'orders'=>$orders,'directSales'=>$direct,'people'=>$people,'settlements'=>$settlements,'requests'=>$requests,'products'=>$products,'productCosts'=>$costs,'canEditProductCosts'=>$admin]);
 } catch(Throwable $e){error_log('CAMY Finance: '.$e->getMessage());reply(['message'=>'Unable to load finance data. Contact the system administrator. No figures were generated.'],500);}

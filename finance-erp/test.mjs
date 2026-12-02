@@ -1,4 +1,4 @@
-import {buildFinance,summarize,entrepreneurProfile} from './model.mjs';
+import {buildFinance,summarize,entrepreneurProfile,productCostModel,parseCostCSV} from './model.mjs';
 import assert from 'node:assert/strict';
 const fixture={
   "asOf": "2026-12-01",
@@ -125,3 +125,28 @@ assert.equal(ep.byType[1].sales,1250000);
 assert.equal(entrepreneurProfile(linked,'E2').orderCount,1);
 assert.equal(entrepreneurProfile({...linked,orders:[...linked.orders,linked.orders[0]]},'E1').orderCount,3);
 console.log('14 entrepreneur profile assertions passed');
+
+const catalogue=[{id:1,code:'AC-01',name:'AC',stock:3,billing_price:'100.00',price:'110.00'},{id:2,code:'TV-01',name:'TV',stock:2,billing_price:'200.00',price:'205.00'},{id:3,code:'X',name:'X',stock:0,billing_price:'0',price:'0'}];
+const costs={items:{1:{code:'AC-01',unitCostCents:7000},2:{code:'OLD',unitCostCents:5000},3:{code:'X',unitCostCents:0}}};
+const pc=productCostModel(catalogue,costs);
+assert.equal(pc.rows[0].gross,3000);
+assert.equal(pc.rows[0].margin,30);
+assert.equal(pc.rows[0].stockCost,21000);
+assert.equal(pc.rows[0].potentialGross,9000);
+assert.equal(pc.rows[1].cost,null);
+assert.equal(pc.rows[2].cost,0);
+assert.equal(pc.rows[2].margin,null);
+assert.equal(pc.knownStockCost,21000);
+assert.equal(pc.missing,1);
+assert.equal(pc.uncostedUnits,2);
+assert.equal(pc.units,5);
+assert.equal(pc.out,1);
+const valid=parseCostCSV('\uFEFFProduct Code,Product Name,Unit Cost\r\nAC-01,"Air, conditioner",70.50\r\nTV-01,TV,\r\nX,X,0',catalogue);
+assert.equal(valid.errors.length,0);
+assert.equal(valid.rows.length,2);
+assert.equal(valid.rows[0].unitCost,'70.50');
+assert.equal(valid.rows[1].unitCost,'0');
+assert.equal(parseCostCSV('Product Code,Unit Cost\nAC-01,3\nAC-01,4',catalogue).errors.length,1);
+assert.equal(parseCostCSV('Product Code,Unit Cost\nMISSING,3\nTV-01,-2\nX,1.999',catalogue).errors.length,3);
+assert.equal(parseCostCSV('Product Code,Unit Cost\nX,',catalogue).errors.length,1);
+console.log('19 product costing assertions passed');
