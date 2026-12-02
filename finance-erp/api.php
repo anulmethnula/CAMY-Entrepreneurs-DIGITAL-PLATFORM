@@ -10,6 +10,63 @@ function reply(array $body,int $status=200): never {http_response_code($status);
 function pick(array $record,array $keys): array {return array_intersect_key($record,array_flip($keys));}
 function decode_record(?string $raw): array {if(!$raw)throw new RuntimeException('Missing stored record');$x=json_decode($raw,true,512,JSON_THROW_ON_ERROR);if(!is_array($x))throw new RuntimeException('Invalid record');return $x;}
 function rows(PDO $pdo,string $sql): array {return $pdo->query($sql)->fetchAll();}
+
+function finance_admins(array $cfg): array {
+    $accounts=$cfg['accounts']??[];
+    if(isset($cfg['financeAdmins']))return is_array($cfg['financeAdmins'])?array_values(array_intersect($cfg['financeAdmins'],array_keys($accounts))):[];
+    // Backward-compatible bootstrap only when exactly one existing account exists.
+    return count($accounts)===1?array_keys($accounts):[];
+}
+function finance_is_admin(array $cfg,string $email): bool {return in_array($email,finance_admins($cfg),true);}
+function finance_body(): array {
+    $raw=file_get_contents('php://input',false,null,0,8193);
+    if($raw===false||strlen($raw)>8192)reply(['message'=>'Invalid request.'],400);
+    $v=json_decode($raw,true);if(!is_array($v))reply(['message'=>'Invalid request.'],400);return $v;
+}
+function finance_new_password($value): string {
+    if(!is_string($value)||strlen($value)<12||strlen($value)>72||str_contains($value,"\0"))reply(['message'=>'Use a unique password of 12–72 bytes.'],422);
+    return $value;
+}
+function finance_require_current(array $cfg,array $body): void {
+    $hash=$cfg['accounts'][$_SESSION['email']??'']??null;$pass=$body['currentPassword']??null;
+    if(!is_string($hash)||!is_string($pass)||strlen($pass)>1024||!password_verify($pass,$hash))reply(['message'=>'Current password is incorrect.'],403);
+}
+function finance_account_write(string $path,string $action,array $body): array {
+    // No database mutation. Lock the private file via a stable sidecar, re-read it and
+    // revalidate the current session, then replace it atomically in the same directory.
+    $lock=fopen($path.'.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Account lock unavailable');
+    $tmp=null;
+    try{
+        $cfg=json_decode(file_get_contents($path),true,512,JSON_THROW_ON_ERROR);
+        $email=(string)($_SESSION['email']??'');$hash=$cfg['accounts'][$email]??null;
+        if(!$hash||!hash_equals($hash,(string)($_SESSION['accountHash']??'')))reply(['message'=>'Sign in again.'],401);
+        finance_require_current($cfg,$body);
+        $cfg['financeAdmins']=finance_admins($cfg);
+        if($action==='change-password'){
+            $new=finance_new_password($body['newPassword']??null);
+            if(password_verify($new,$hash))reply(['message'=>'Choose a different password.'],422);
+            $cfg['accounts'][$email]=password_hash($new,PASSWORD_DEFAULT);
+        }elseif($action==='add-user'){
+            if(!finance_is_admin($cfg,$email))reply(['message'=>'Finance administrator access required.'],403);
+            $target=strtolower(trim((string)($body['email']??'')));
+            if(strlen($target)>190||!filter_var($target,FILTER_VALIDATE_EMAIL))reply(['message'=>'Enter a valid email address.'],422);
+            if(isset($cfg['accounts'][$target]))reply(['message'=>'This account already exists.'],409);
+            $cfg['accounts'][$target]=password_hash(finance_new_password($body['newPassword']??null),PASSWORD_DEFAULT);
+        }elseif($action==='remove-user'){
+            if(!finance_is_admin($cfg,$email))reply(['message'=>'Finance administrator access required.'],403);
+            $target=strtolower(trim((string)($body['email']??'')));
+            if($target===$email||finance_is_admin($cfg,$target))reply(['message'=>'Administrator accounts are protected.'],403);
+            if(!isset($cfg['accounts'][$target]))reply(['message'=>'Account not found.'],404);
+            unset($cfg['accounts'][$target]);
+        }else reply(['message'=>'Unknown action.'],404);
+        $tmp=tempnam(dirname($path),'finance-account-');if($tmp===false)throw new RuntimeException('Private account file cannot be written');
+        if(DIRECTORY_SEPARATOR!=='\\'&&!chmod($tmp,0600))throw new RuntimeException('Private account permissions failed');
+        $json=json_encode($cfg,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+        if(file_put_contents($tmp,$json)!==strlen($json)||!rename($tmp,$path))throw new RuntimeException('Account configuration update failed');
+        $tmp=null;return $cfg;
+    }finally{if($tmp&&is_file($tmp))unlink($tmp);flock($lock,LOCK_UN);fclose($lock);}
+}
+
 try {
     $path=getenv('CAMY_FINANCE_CONFIG');
     if(!$path||!is_file($path))reply(['message'=>'Finance configuration is missing. See deployment guide.'],503);
@@ -25,7 +82,7 @@ try {
     $accounts=$cfg['accounts']??[];
     if(!is_array($accounts)||!$accounts)reply(['message'=>'Finance accounts are not configured.'],503);
     if(!empty($_SESSION['email'])&&(!isset($accounts[$_SESSION['email']])||!hash_equals((string)$accounts[$_SESSION['email']],(string)($_SESSION['accountHash']??''))||time()-(int)($_SESSION['seen']??0)>1800)){$_SESSION=[];session_regenerate_id(true);}
-    if($action==='session'&&$method==='GET'){$_SESSION['csrf']??=bin2hex(random_bytes(32));if(isset($_SESSION['email']))$_SESSION['seen']=time();reply(['authenticated'=>isset($_SESSION['email']),'email'=>$_SESSION['email']??null,'csrf'=>$_SESSION['csrf']]);}
+    if($action==='session'&&$method==='GET'){$_SESSION['csrf']??=bin2hex(random_bytes(32));if(isset($_SESSION['email']))$_SESSION['seen']=time();reply(['authenticated'=>isset($_SESSION['email']),'email'=>$_SESSION['email']??null,'csrf'=>$_SESSION['csrf'],'admin'=>isset($_SESSION['email'])&&finance_is_admin($cfg,$_SESSION['email'])]);}
     if($method==='POST'){
         if(!hash_equals((string)($_SESSION['csrf']??'invalid'),(string)($_SERVER['HTTP_X_CSRF_TOKEN']??'')))reply(['message'=>'Refresh the page and try again.'],403);
         if($action==='login'){
@@ -39,9 +96,26 @@ try {
             if(count($tries)>=8){flock($f,LOCK_UN);fclose($f);reply(['message'=>'Too many attempts. Try again in 15 minutes.'],429);}
             $tries[]=$now;rewind($f);ftruncate($f,0);fwrite($f,json_encode($tries));fflush($f);flock($f,LOCK_UN);fclose($f);
             $hash=$accounts[$email]??'';if(!is_string($hash)||!password_verify($pass,$hash))reply(['message'=>'Invalid credentials.'],401);
-            session_regenerate_id(true);$_SESSION=['email'=>$email,'accountHash'=>$hash,'seen'=>time(),'csrf'=>bin2hex(random_bytes(32))];reply(['authenticated'=>true,'email'=>$email,'csrf'=>$_SESSION['csrf']]);
+            session_regenerate_id(true);$_SESSION=['email'=>$email,'accountHash'=>$hash,'seen'=>time(),'csrf'=>bin2hex(random_bytes(32))];reply(['authenticated'=>true,'email'=>$email,'csrf'=>$_SESSION['csrf'],'admin'=>finance_is_admin($cfg,$email)]);
         }
         if($action==='logout'){$_SESSION=[];session_destroy();setcookie(session_name(),'', ['expires'=>time()-3600,'path'=>'/','secure'=>!$local,'httponly'=>true,'samesite'=>'Strict']);reply(['ok'=>true]);}
+
+        if(in_array($action,['change-password','add-user','remove-user'],true)){
+            if(empty($_SESSION['email']))reply(['message'=>'Sign in required.'],401);
+            $updated=finance_account_write($real,$action,finance_body());
+            if($action==='change-password'){
+                // Revoke other sessions; require a new login after password change.
+                $_SESSION=[];session_destroy();
+                setcookie(session_name(),'', ['expires'=>time()-3600,'path'=>'/','secure'=>!$local,'httponly'=>true,'samesite'=>'Strict']);
+            }
+            reply(['ok'=>true]);
+        }
+    }
+    if($action==='settings'&&$method==='GET'){
+        if(empty($_SESSION['email']))reply(['message'=>'Sign in required.'],401);
+        $_SESSION['seen']=time();$email=$_SESSION['email'];$admin=finance_is_admin($cfg,$email);$list=[];
+        if($admin)foreach($accounts as $address=>$unused)$list[]=['email'=>$address,'role'=>finance_is_admin($cfg,$address)?'Finance Admin':'Finance Viewer'];
+        reply(['email'=>$email,'admin'=>$admin,'users'=>$list]);
     }
     if($action!=='data'||$method!=='GET')reply(['message'=>'Not found.'],404);
     if(empty($_SESSION['email']))reply(['message'=>'Sign in required.'],401);
@@ -50,15 +124,15 @@ try {
     $pdo=new PDO('mysql:host='.($db['host']??'127.0.0.1').';port='.(int)($db['port']??3306).';dbname='.$db['name'].';charset=utf8mb4',$db['user'],$db['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]);
     $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');$pdo->exec('START TRANSACTION READ ONLY');
     $orders=[];$direct=[];$people=[];$settlements=[];$requests=[];
-    foreach(rows($pdo,'SELECT o.id,o.status,o.total,o.delivered_at,o.record_json,p.client_total,p.camy_cost,p.payout_amount,p.collection_status,p.collected_at,p.payout_status,p.paid_at,p.order_id AS ledger_id FROM shop_orders o LEFT JOIN entrepreneur_payouts p ON p.order_id=o.id') as $r){
-        $o=pick(decode_record($r['record_json']),['orderMode','createdBy','createdByUserId','entrepreneur','entrepreneurId','product','deliveredAt','returnedAt','return']);
-        $o['id']=$r['id'];$o['status']=$r['status'];$o['amount']=$r['total'];$o['deliveredAt']=$o['deliveredAt']??$r['delivered_at'];$o['return']=pick($o['return']??[],['receivedAt','refundStatus','refundAmount','refundedAt']);
-        $o['ledger']=$r['ledger_id']?pick($r,['client_total','camy_cost','payout_amount','collection_status','collected_at','payout_status','paid_at']):null;$orders[]=$o;
+    foreach(rows($pdo,'SELECT o.id,o.entrepreneur_member_id,o.status,o.total,o.created_at,o.delivered_at,o.record_json,p.client_total,p.camy_cost,p.payout_amount,p.collection_status,p.collected_at,p.payout_status,p.paid_at,p.payout_reference,p.order_id AS ledger_id FROM shop_orders o LEFT JOIN entrepreneur_payouts p ON p.order_id=o.id') as $r){
+        $o=pick(decode_record($r['record_json']),['orderMode','createdBy','createdByUserId','entrepreneur','entrepreneurId','customer','product','qty','date','createdAt','deliveredAt','returnedAt','return','items','entrepreneurMargin']);
+        $o['id']=$r['id'];$o['entrepreneurId']=$r['entrepreneur_member_id'];$o['createdAt']=$o['createdAt']??$r['created_at'];$o['items']=array_map(fn($i)=>pick($i,['name','code','qty','price','camyPrice']),$o['items']??[]);$o['status']=$r['status'];$o['amount']=$r['total'];$o['deliveredAt']=$o['deliveredAt']??$r['delivered_at'];$o['return']=pick($o['return']??[],['receivedAt','refundStatus','refundAmount','refundedAt']);
+        $o['ledger']=$r['ledger_id']?pick($r,['client_total','camy_cost','payout_amount','collection_status','collected_at','payout_status','paid_at','payout_reference']):null;$orders[]=$o;
     }
-    foreach(rows($pdo,'SELECT id,fulfilment_status,record_json FROM direct_sales') as $r){$s=decode_record($r['record_json']);$o=pick($s,['customer','total','businessStatus','releasedAt','returnedAt','saleDate','paymentStatus']);$o['id']=$r['id'];$o['fulfilmentStatus']=$r['fulfilment_status'];$o['payments']=array_map(fn($p)=>pick($p,['id','amount','method','status','date','verifiedAt']),$s['payments']??[]);$o['refunds']=array_map(fn($p)=>pick($p,['id','amount','date','method']),$s['refunds']??[]);$direct[]=$o;}
-    foreach(rows($pdo,'SELECT member_id,record_json FROM entrepreneur_directory') as $r){$p=pick(decode_record($r['record_json']),['name','credit','used','sales','stage','active']);$p['id']=$r['member_id'];$people[]=$p;}
-    foreach(rows($pdo,'SELECT id,entrepreneur_member_id,amount,status,record_json FROM credit_settlement_requests') as $r){$s=pick(decode_record($r['record_json']),['verifiedAt','reviewedAt','method']);$settlements[]=$s+['id'=>$r['id'],'entrepreneurId'=>$r['entrepreneur_member_id'],'amount'=>$r['amount'],'status'=>$r['status']];}
-    foreach(rows($pdo,'SELECT id,status,total,entrepreneur_member_id,record_json FROM stock_supply_requests WHERE record_json IS NOT NULL') as $r){$s=pick(decode_record($r['record_json']),['creditDueAt','creditRepaymentStatus','dispatchedAt']);$requests[]=$s+['id'=>$r['id'],'status'=>$r['status'],'total'=>$r['total'],'entrepreneurId'=>$r['entrepreneur_member_id']];}
+    foreach(rows($pdo,'SELECT id,entrepreneur_member_id,sale_date,payment_status,fulfilment_status,record_json FROM direct_sales') as $r){$s=decode_record($r['record_json']);$o=pick($s,['customer','customerType','total','businessStatus','releasedAt','returnedAt','saleDate','paymentStatus']);$o['id']=$r['id'];$o['entrepreneurId']=$r['entrepreneur_member_id'];$o['saleDate']=$r['sale_date'];$o['paymentStatus']=$r['payment_status'];$o['customer']=$s['customer']??($s['buyer']['name']??'');$o['items']=array_map(fn($i)=>pick($i,['name','code','qty','finalUnitPrice','lineTotal']),$s['items']??[]);$o['fulfilmentStatus']=$r['fulfilment_status'];$o['payments']=array_map(fn($p)=>pick($p,['id','amount','method','status','date','verifiedAt']),$s['payments']??[]);$o['refunds']=array_map(fn($p)=>pick($p,['id','amount','date','method']),$s['refunds']??[]);$direct[]=$o;}
+    foreach(rows($pdo,'SELECT member_id,record_json FROM entrepreneur_directory') as $r){$p=pick(decode_record($r['record_json']),['name','credit','used','sales','stage','active','joined','city','email','phone']);$p['id']=$r['member_id'];$people[]=$p;}
+    foreach(rows($pdo,'SELECT id,entrepreneur_member_id,amount,status,record_json FROM credit_settlement_requests') as $r){$s=pick(decode_record($r['record_json']),['verifiedAt','reviewedAt','method','createdAt','requestId','reference']);$settlements[]=$s+['id'=>$r['id'],'entrepreneurId'=>$r['entrepreneur_member_id'],'amount'=>$r['amount'],'status'=>$r['status']];}
+    foreach(rows($pdo,'SELECT id,status,total,entrepreneur_member_id,record_json FROM stock_supply_requests WHERE record_json IS NOT NULL') as $r){$s=pick(decode_record($r['record_json']),['creditDueAt','creditRepaymentStatus','dispatchedAt','createdAt','creditIssuedAt','creditPaidAt','items']);$s['items']=array_map(fn($i)=>pick($i,['name','code','qty','price','camyPrice']),$s['items']??[]);$requests[]=$s+['id'=>$r['id'],'status'=>$r['status'],'total'=>$r['total'],'entrepreneurId'=>$r['entrepreneur_member_id']];}
     $products=rows($pdo,"SELECT code,name,category,price,stock FROM products WHERE status='active' ORDER BY name");
     $pdo->exec('COMMIT');
     reply(['asOf'=>date(DATE_ATOM),'orders'=>$orders,'directSales'=>$direct,'people'=>$people,'settlements'=>$settlements,'requests'=>$requests,'products'=>$products]);

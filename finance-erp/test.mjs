@@ -1,4 +1,4 @@
-import {buildFinance,summarize} from './model.mjs';
+import {buildFinance,summarize,entrepreneurProfile} from './model.mjs';
 import assert from 'node:assert/strict';
 const fixture={
   "asOf": "2026-12-01",
@@ -107,3 +107,21 @@ assert.equal(summarize(duplicate).cod,1250000);
 assert.equal(summarize(duplicate).commissionPaid,250000);
 assert.ok(duplicate.warnings.some(w=>w==='Missing/duplicate order ID: O1'));
 console.log('19 finance fixture assertions passed');
+
+const linked={...fixture,orders:[{...fixture.orders[0],entrepreneurId:'E1'},{...fixture.orders[1],entrepreneurId:'E2'},{...fixture.orders[0],id:'O3',entrepreneurId:'E1',status:'Processing',deliveredAt:null,createdBy:'CAMY Admin',ledger:{...fixture.orders[0].ledger,collection_status:'pending',collected_at:null,paid_at:null,payout_status:'pending_delivery'}},{...fixture.orders[0],id:'O4',entrepreneurId:'E1',createdBy:'CAMY Admin',ledger:{...fixture.orders[0].ledger,paid_at:null,payout_status:'pending_transfer'}}],directSales:[{...fixture.directSales[0],entrepreneurId:'E1'},{...fixture.directSales[0],id:'D2',entrepreneurId:'E2'}],settlements:[{...fixture.settlements[0],entrepreneurId:'E1'}],people:[...fixture.people,{id:'E2',used:5,credit:10}]};
+const ep=entrepreneurProfile(linked,'E1');
+assert.equal(ep.orderCount,3);
+assert.equal(ep.deliveredCount,2);
+assert.equal(ep.openCount,1);
+assert.equal(ep.customerSales,2500000);
+assert.equal(ep.directPurchases,100000);
+assert.equal(ep.totals.commissionPaid,250000);
+assert.equal(ep.totals.commissionPayable,250000);
+assert.equal(ep.totals.creditOutstanding,90000);
+assert.equal(ep.totals.settled,10000);
+assert.equal(ep.byType[0].count,1);
+assert.equal(ep.byType[1].count,2);
+assert.equal(ep.byType[1].sales,1250000);
+assert.equal(entrepreneurProfile(linked,'E2').orderCount,1);
+assert.equal(entrepreneurProfile({...linked,orders:[...linked.orders,linked.orders[0]]},'E1').orderCount,3);
+console.log('14 entrepreneur profile assertions passed');

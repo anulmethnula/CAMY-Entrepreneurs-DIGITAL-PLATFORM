@@ -58,3 +58,22 @@ export function summarize(model,from='',to='',type='All'){
   const e=k=>sum(events,k),b=k=>sum(balances,k);
   return {events,balances,sales:e('Sales'),retained:e('CAMY retained sales'),cod:e('COD recorded collections'),directCash:e('Direct cash'),directBank:e('Direct verified bank'),collected:e('COD recorded collections')+e('Direct cash')+e('Direct verified bank'),refunds:e('Refunds paid'),commissionPaid:e('Commission paid'),settled:e('Credit settlements'),commissionPayable:b('Commission payable'),codPending:b('COD awaiting collection'),directPending:b('Direct outstanding'),creditOutstanding:b('Outstanding credit'),refundPayable:b('Refund payable'),reconciliation:b('Commission reconciliation required'),bankPending:b('Bank verification pending')};
 }
+
+export function entrepreneurProfile(data,memberId){
+  const id=String(memberId),same=r=>String(r.entrepreneurId??'')===id;
+  const unique=rows=>{const seen=new Set();return (rows||[]).filter(r=>{const k=String(r.id??'');if(!k||seen.has(k))return false;seen.add(k);return true;});};
+  const people=(data.people||[]).filter(p=>String(p.id)===id).slice(0,1);
+  const orders=unique((data.orders||[]).filter(same)),directSales=unique((data.directSales||[]).filter(same)),settlements=unique((data.settlements||[]).filter(same)),requests=unique((data.requests||[]).filter(same));
+  const source={...data,people,orders,directSales,settlements,requests};
+  const model=buildFinance(source),totals=summarize(model),codOrders=orders.filter(o=>o.orderMode==='dropship'),otherOrders=orders.filter(o=>o.orderMode!=='dropship');
+  const type=o=>o.orderMode!=='dropship'?'Other / legacy':(o.createdBy==='CAMY Admin'||o.createdByUserId?'Assisted COD':'Dropshipping');
+  const sum=(rows)=>rows.reduce((a,r)=>a+r.amount,0);
+  const byType=['Dropshipping','Assisted COD'].map(channel=>({channel,count:codOrders.filter(o=>type(o)===channel).length,sales:sum(model.events.filter(e=>e.type===channel&&e.kind==='Sales'))}));
+  return {person:people[0]||null,orders,codOrders,otherOrders,directSales,settlements,requests,model,totals,byType,
+    customerSales:sum(model.events.filter(e=>e.kind==='Sales'&&['Dropshipping','Assisted COD'].includes(e.type))),
+    directPurchases:sum(model.events.filter(e=>e.kind==='Sales'&&e.type==='Direct sales')),
+    orderCount:orders.length,deliveredCount:codOrders.filter(o=>['Delivered','Exchange completed'].includes(o.status)).length,
+    openCount:orders.filter(o=>!['Delivered','Exchange completed','Returned','Rejected','Cancelled'].includes(o.status)).length,
+    returnedCount:orders.filter(o=>o.status==='Returned').length,
+    cancelledCount:orders.filter(o=>['Cancelled','Rejected'].includes(o.status)).length};
+}
