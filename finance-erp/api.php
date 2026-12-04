@@ -132,16 +132,17 @@ try {
     if($method==='POST'){
         if(!hash_equals((string)($_SESSION['csrf']??'invalid'),(string)($_SERVER['HTTP_X_CSRF_TOKEN']??'')))reply(['message'=>'Refresh the page and try again.'],403);
         if($action==='login'){
-            $raw=file_get_contents('php://input',false,null,0,8193);if(strlen($raw)>8192)reply(['message'=>'Invalid request.'],400);
-            $input=json_decode($raw,true,512,JSON_THROW_ON_ERROR);$email=strtolower(trim((string)($input['email']??'')));$pass=(string)($input['password']??'');
+            $raw=file_get_contents('php://input',false,null,0,8193);if($raw===false||strlen($raw)>8192)reply(['message'=>'Invalid request.'],400);
+            $input=json_decode($raw,true);if(!is_array($input))reply(['message'=>'Invalid request.'],400);$email=strtolower(trim((string)($input['email']??'')));$pass=(string)($input['password']??'');
             if(strlen($email)>190||strlen($pass)>1024)reply(['message'=>'Invalid credentials.'],401);
             // Persistent per-address limit; file is outside public root and not in CAMY database.
             $dir=dirname($real).'/finance-throttle';if(!is_dir($dir)&&!mkdir($dir,0700,true)&&!is_dir($dir))throw new RuntimeException('Rate limit unavailable');
             $f=fopen($dir.'/'.hash('sha256',$_SERVER['REMOTE_ADDR']??'unknown').'.json','c+');if(!$f||!flock($f,LOCK_EX))throw new RuntimeException('Rate limit unavailable');
             $state=json_decode(stream_get_contents($f)?:'[]',true);$now=time();$tries=array_values(array_filter(is_array($state)?$state:[],fn($t)=>is_int($t)&&$t>$now-900));
             if(count($tries)>=8){flock($f,LOCK_UN);fclose($f);reply(['message'=>'Too many attempts. Try again in 15 minutes.'],429);}
-            $tries[]=$now;rewind($f);ftruncate($f,0);fwrite($f,json_encode($tries));fflush($f);flock($f,LOCK_UN);fclose($f);
-            $hash=$accounts[$email]??'';if(!is_string($hash)||!password_verify($pass,$hash))reply(['message'=>'Invalid credentials.'],401);
+            $hash=$accounts[$email]??'';$valid=is_string($hash)&&password_verify($pass,$hash);
+            if(!$valid){$tries[]=$now;rewind($f);ftruncate($f,0);fwrite($f,json_encode($tries));fflush($f);flock($f,LOCK_UN);fclose($f);reply(['message'=>'Invalid credentials.'],401);}
+            rewind($f);ftruncate($f,0);fwrite($f,'[]');fflush($f);flock($f,LOCK_UN);fclose($f);
             session_regenerate_id(true);$_SESSION=['email'=>$email,'accountHash'=>$hash,'seen'=>time(),'csrf'=>bin2hex(random_bytes(32))];reply(['authenticated'=>true,'email'=>$email,'csrf'=>$_SESSION['csrf'],'admin'=>finance_is_admin($cfg,$email)]);
         }
         if($action==='logout'){$_SESSION=[];session_destroy();setcookie(session_name(),'', ['expires'=>time()-3600,'path'=>'/','secure'=>!$local,'httponly'=>true,'samesite'=>'Strict']);reply(['ok'=>true]);}
@@ -191,7 +192,7 @@ try {
     foreach(rows($pdo,'SELECT id,entrepreneur_member_id,sale_date,payment_status,fulfilment_status,record_json FROM direct_sales') as $r){$s=decode_record($r['record_json']);$o=pick($s,['customer','customerType','total','businessStatus','releasedAt','returnedAt','saleDate','paymentStatus']);$o['id']=$r['id'];$o['entrepreneurId']=$r['entrepreneur_member_id'];$o['saleDate']=$r['sale_date'];$o['paymentStatus']=$r['payment_status'];$o['customer']=$s['customer']??($s['buyer']['name']??'');$o['items']=array_map(fn($i)=>pick($i,['name','code','qty','finalUnitPrice','lineTotal']),$s['items']??[]);$o['fulfilmentStatus']=$r['fulfilment_status'];$o['payments']=array_map(fn($p)=>pick($p,['id','amount','method','status','date','verifiedAt']),$s['payments']??[]);$o['refunds']=array_map(fn($p)=>pick($p,['id','amount','date','method']),$s['refunds']??[]);$direct[]=$o;}
     foreach(rows($pdo,'SELECT member_id,record_json FROM entrepreneur_directory') as $r){$p=pick(decode_record($r['record_json']),['name','credit','used','sales','stage','active','joined','city','email','phone']);$p['id']=$r['member_id'];$people[]=$p;}
     foreach(rows($pdo,'SELECT id,entrepreneur_member_id,amount,status,record_json FROM credit_settlement_requests') as $r){$s=pick(decode_record($r['record_json']),['verifiedAt','reviewedAt','method','createdAt','requestId','reference']);$settlements[]=$s+['id'=>$r['id'],'entrepreneurId'=>$r['entrepreneur_member_id'],'amount'=>$r['amount'],'status'=>$r['status']];}
-    foreach(rows($pdo,'SELECT id,status,total,entrepreneur_member_id,record_json FROM stock_supply_requests WHERE record_json IS NOT NULL') as $r){$s=pick(decode_record($r['record_json']),['creditDueAt','creditRepaymentStatus','dispatchedAt','createdAt','creditIssuedAt','creditPaidAt','items']);$s['items']=array_map(fn($i)=>pick($i,['name','code','qty','price','camyPrice']),$s['items']??[]);$requests[]=$s+['id'=>$r['id'],'status'=>$r['status'],'total'=>$r['total'],'entrepreneurId'=>$r['entrepreneur_member_id']];}
+    foreach(rows($pdo,'SELECT id,status,total,entrepreneur_member_id,payment_reference,created_at,reviewed_at,record_json FROM stock_supply_requests WHERE record_json IS NOT NULL') as $r){$s=pick(decode_record($r['record_json']),['entrepreneurName','creditMode','paymentMethod','creditDueAt','creditRepaymentStatus','dispatchedAt','createdAt','updatedAt','creditIssuedAt','creditIssuedAmount','creditPaidAt','items']);$s['createdAt']=$s['createdAt']??$r['created_at'];$s['reviewedAt']=$r['reviewed_at'];$s['paymentReference']=$r['payment_reference'];$s['items']=array_map(fn($i)=>pick($i,['productId','name','code','qty','price','camyPrice']),$s['items']??[]);$requests[]=$s+['id'=>$r['id'],'status'=>$r['status'],'total'=>$r['total'],'entrepreneurId'=>$r['entrepreneur_member_id']];}
     $pdo->exec('COMMIT');
     $costs=finance_cost_store($real);
     reply(['asOf'=>date(DATE_ATOM),'orders'=>$orders,'directSales'=>$direct,'people'=>$people,'settlements'=>$settlements,'requests'=>$requests,'products'=>$products,'productCosts'=>$costs,'canEditProductCosts'=>$admin]);

@@ -1,4 +1,4 @@
-import {buildFinance,summarize,entrepreneurProfile,productCostModel,parseCostCSV} from './model.mjs';
+import {buildFinance,summarize,entrepreneurProfile,stockRequestModel,productCostModel,parseCostCSV} from './model.mjs';
 import assert from 'node:assert/strict';
 const fixture={
   "asOf": "2026-12-01",
@@ -125,6 +125,22 @@ assert.equal(ep.byType[1].sales,1250000);
 assert.equal(entrepreneurProfile(linked,'E2').orderCount,1);
 assert.equal(entrepreneurProfile({...linked,orders:[...linked.orders,linked.orders[0]]},'E1').orderCount,3);
 console.log('14 entrepreneur profile assertions passed');
+
+const stock=stockRequestModel([
+ {id:'SUP-1',entrepreneurId:'E1',entrepreneurName:'Member One',total:2500,status:'Pending',createdAt:'2026-12-02T08:00:00+05:30',items:[{productId:'1',qty:2}]},
+ {id:'SUP-2',entrepreneurId:'E1',total:4000,status:'Dispatched',creditMode:true,creditDueAt:'2026-12-03T00:00:00+05:30',creditRepaymentStatus:'Payment due',createdAt:'2026-12-01T08:00:00+05:30',items:[{productId:'1',qty:1},{productId:'2',qty:3}]},
+ {id:'SUP-3',entrepreneurId:'E2',total:1200,status:'Dispatched',creditMode:true,creditDueAt:'2026-12-02T00:00:00+05:30',creditRepaymentStatus:'Paid',createdAt:'2026-11-30T08:00:00+05:30',items:[{productId:'3',qty:1}]}
+],linked.people,'2026-12-04T12:00:00+05:30');
+assert.equal(stock.rows.length,3);
+assert.equal(stock.totalValue,770000);
+assert.equal(stock.pendingValue,250000);
+assert.equal(stock.dispatchedValue,520000);
+assert.equal(stock.unpaidValue,400000);
+assert.equal(stock.overdueValue,400000);
+assert.equal(stock.overdue.length,1);
+assert.equal(stock.units,7);
+assert.equal(stock.rows[0].entrepreneurName,'Member One');
+console.log('9 stock request assertions passed');
 
 const catalogue=[{id:1,code:'AC-01',name:'AC',stock:3,billing_price:'100.00',price:'110.00'},{id:2,code:'TV-01',name:'TV',stock:2,billing_price:'200.00',price:'205.00'},{id:3,code:'X',name:'X',stock:0,billing_price:'0',price:'0'}];
 const costs={items:{1:{code:'AC-01',unitCostCents:7000},2:{code:'OLD',unitCostCents:5000},3:{code:'X',unitCostCents:0}}};

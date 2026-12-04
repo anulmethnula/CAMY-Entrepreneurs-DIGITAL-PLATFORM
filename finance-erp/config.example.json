@@ -9,5 +9,8 @@
   "accounts": {
     "finance@example.invalid": "REPLACE_WITH_PASSWORD_HASH"
   },
+  "financeAdmins": [
+    "finance@example.invalid"
+  ],
   "allowLocalHttp": false
 }

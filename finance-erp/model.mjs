@@ -78,6 +78,22 @@ export function entrepreneurProfile(data,memberId){
     cancelledCount:orders.filter(o=>['Cancelled','Rejected'].includes(o.status)).length};
 }
 
+export function stockRequestModel(requests=[],people=[],asOf=''){
+ const cents=v=>{if(v===null||v===undefined||v===''||!Number.isFinite(Number(v)))return null;const n=Math.round(Number(v)*100);return Number.isSafeInteger(n)&&n>=0?n:null;};
+ const day=v=>String(v||'').slice(0,10),today=day(asOf),members=new Map((people||[]).map(p=>[String(p.id),p])),seen=new Set(),rows=[];
+ for(const request of requests||[]){
+   const id=String(request.id??'');if(!id||seen.has(id))continue;seen.add(id);
+   const memberId=String(request.entrepreneurId??''),person=members.get(memberId),items=Array.isArray(request.items)?request.items:[];
+   const amount=cents(request.total),status=String(request.status||'Unknown'),repayment=String(request.creditRepaymentStatus||'');
+   const credit=request.creditMode===true||Boolean(request.creditIssuedAt||request.creditDueAt||repayment),unpaid=credit&&status==='Dispatched'&&repayment!=='Paid';
+   const due=day(request.creditDueAt),overdue=unpaid&&Boolean(due&&today&&due<today);
+   rows.push({...request,id,memberId,entrepreneurName:request.entrepreneurName||person?.name||memberId||'Unknown entrepreneur',amount,status,credit,unpaid,overdue,productCount:items.length,units:items.reduce((sum,item)=>sum+(Number.isFinite(Number(item.qty))?Number(item.qty):0),0)});
+ }
+ rows.sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||''))||a.id.localeCompare(b.id));
+ const value=items=>items.reduce((sum,row)=>sum+(row.amount??0),0),pending=rows.filter(row=>row.status==='Pending'),approved=rows.filter(row=>row.status==='Approved'),dispatched=rows.filter(row=>row.status==='Dispatched'),unpaid=rows.filter(row=>row.unpaid),overdue=rows.filter(row=>row.overdue);
+ return {rows,totalValue:value(rows),pending,approved,dispatched,unpaid,overdue,pendingValue:value(pending),approvedValue:value(approved),dispatchedValue:value(dispatched),unpaidValue:value(unpaid),overdueValue:value(overdue),units:rows.reduce((sum,row)=>sum+row.units,0)};
+}
+
 export function productCostModel(products,store={items:{}}){
  const cents=v=>{if(v===null||v===undefined||v==='')return null;const n=Math.round(Number(v)*100);return Number.isSafeInteger(n)&&n>=0?n:null;};
  const rows=(products||[]).map(p=>{
